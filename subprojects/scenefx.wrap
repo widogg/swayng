@@ -1,0 +1,5 @@
+[wrap-git]
+url = https://github.com/wlrfx/scenefx.git
+# SwayFX's flake.lock pin (bef6e5e2) plus the GLSL ES 1.00 gradient shader fix.
+revision = 54563add31e75cbaa30a0572d4fb10819cf4da5f
+depth = 1
