@@ -16,6 +16,10 @@ enum sway_container_layout;
 // and the parent shows the part of them selected by `offset`.
 struct sway_scroll {
 	double offset; // pixels scrolled along the axis, pending
+	// Snapping to child edges; follows config->scroll_snap until the scroll
+	// command sets it for this scroll.
+	bool snap;
+	bool snap_set;
 	bool reveal; // scroll the active child into view on the next arrange
 	// Of the last arrange, to fill the room of a child that left.
 	int child_count;
@@ -30,9 +34,12 @@ struct sway_scroll {
 	struct wlr_box bar_box; // bar strip, in layout coordinates
 	int bar_slot; // length of an icon and the gap after it, along the bar
 	int bar_shift; // pixels the icons are moved back to show the active one
+	double pending_delta; // touchpad pixels not yet worth a snapping step
 };
 
 struct sway_scroll *node_get_scroll(struct sway_node *node);
+
+bool scroll_snap_enabled(struct sway_scroll *scroll);
 
 /**
  * Splits the box of a scroll parent into the children viewport, returned, and
@@ -44,6 +51,18 @@ struct sway_scroll *node_get_scroll(struct sway_node *node);
 struct wlr_box scroll_viewport(enum sway_container_layout layout,
 		const struct wlr_box *box, double content_length, int outline,
 		struct wlr_box *bar);
+
+/**
+ * Scrolls by `steps` steps: to the next child edges when snapping, else by a
+ * fixed amount each. Arranges the parent.
+ */
+void scroll_step(struct sway_node *parent, int steps);
+
+/**
+ * Scrolls by a pixel delta, as from a touchpad. A snapping scroll gathers the
+ * delta into whole steps.
+ */
+void scroll_by_pixels(struct sway_node *parent, double delta);
 
 /**
  * Draws the scroll bar of a parent in its content tree: an icon per child and
@@ -74,6 +93,14 @@ struct sway_node *scroll_bar_at(struct sway_node *node, double lx, double ly);
  */
 struct sway_container *scroll_bar_child_at(struct sway_node *parent,
 		double lx, double ly);
+
+/**
+ * Returns the offset that lines up a child's start or end with the viewport:
+ * the nearest one to `offset` for dir 0, else the next one past it towards
+ * dir. Reads the children's pending geometry.
+ */
+double scroll_snap_point(list_t *children, enum sway_container_layout layout,
+		double offset, int dir);
 
 /**
  * Arranges the scrolls around a focused container so it scrolls into view.

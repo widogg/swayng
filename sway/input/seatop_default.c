@@ -821,6 +821,25 @@ static void handle_pointer_axis(struct sway_seat *seat,
 		handled = true;
 	}
 
+	// Scrolling over a scroll bar scrolls its container, in either direction
+	struct sway_node *bar = handled || surface ? NULL :
+		scroll_bar_at(node, cursor->cursor->x, cursor->cursor->y);
+	if (bar) {
+		if (event->delta_discrete) {
+			int steps = count_notches ? wheel_notch_steps(counter,
+					event->delta_discrete, event->time_msec, idle_msec) :
+				roundf(scroll_factor * event->delta_discrete /
+					WLR_POINTER_AXIS_DISCRETE_STEP);
+			if (steps) {
+				scroll_step(bar, steps);
+			}
+		} else {
+			scroll_by_pixels(bar, scroll_factor * event->delta);
+		}
+		transaction_commit_dirty();
+		handled = true;
+	}
+
 	// Scrolling on a tabbed or stacked title bar (handled as press event)
 	if (!handled && (on_titlebar || on_titlebar_border)) {
 		struct sway_node *new_focus;

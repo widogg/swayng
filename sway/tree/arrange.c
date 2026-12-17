@@ -339,6 +339,16 @@ static void apply_scroll_layout(list_t *children,
 			horiz ? view.height : view.width;
 		pos += (horiz ? child->pending.width : child->pending.height) + gap;
 	}
+
+	if (scroll_snap_enabled(scroll)) {
+		double snapped = scroll_snap_point(children, layout, scroll->offset, 0);
+		double shift = round(scroll->offset) - round(snapped);
+		scroll->offset = snapped;
+		for (int i = 0; i < children->length; i++) {
+			struct sway_container *child = children->items[i];
+			*(horiz ? &child->pending.x : &child->pending.y) += shift;
+		}
+	}
 }
 
 static void arrange_floating(list_t *floating) {

@@ -354,6 +354,23 @@ set|plus|minus|toggle <amount>
 	Shows a window from the scratchpad. Repeatedly using this command will
 	cycle through the windows in the scratchpad.
 
+*scroll* next|prev|up|down|left|right [<amount> [px]|page]
+	Scrolls the nearest _scrollv_ (up, down), _scrollh_ (left, right) or either
+	(next, prev) container around the focused window, without changing the focus. Without
+	an amount it scrolls 100px, or to the next window edge when snapping is
+	on; _page_ scrolls by the visible length of the container. Windows
+	glide to their new place over *animation_duration_ms*.
+
+*scroll* snap on|off|toggle
+	Turns snapping on or off for the nearest scroll container around the
+	focused window. A snapping scroll always lines up the start or end of a
+	window with its own edge. Containers follow *scroll_snap* until this
+	command sets them.
+
+*scroll* preset next|prev
+	Sets the length of the focused window in its scroll container to the
+	next or previous of the *scroll_presets*, wrapping around.
+
 *shortcuts_inhibitor* enable|disable
 	Enables or disables the ability of clients to inhibit keyboard
 	shortcuts for a window. This is primarily useful for virtualization and
@@ -945,9 +962,10 @@ The default colors are:
 *scroll_bar* size <px>
 	Sets the thickness of the bar beside each scroll container, taken from
 	the container's own space. The bar shows the icon of each window, with a
-	disc behind the focused one; clicking an icon focuses that window. The
-	icons of a _scrollv_ container start below the title bar of its first
-	window. _0_ hides the bar. Default is _24_.
+	disc behind the focused one; clicking an icon focuses that window and the
+	mouse wheel over the bar scrolls the container. The icons of a _scrollv_
+	container start below the title bar of its first window. _0_ hides the
+	bar. Default is _24_.
 
 *scroll_bar* show auto|always
 	With _auto_ the bar only shows when the windows do not all fit. Default is
@@ -971,6 +989,15 @@ The default colors are:
 	(see *scroll_border*) they touch it. Without this command the inner gap, or
 	the thickness of the outline when that is larger, is left inside the
 	outline. The outline is left out where the container is too small for it.
+
+*scroll_presets* <fraction>...
+	Sets the window lengths, as fractions of the visible length of a scroll
+	container, gaps included, that *scroll* preset cycles through. Fractions must increase,
+	and can exceed 1. Default is _0.333 0.5 0.667 1_.
+
+*scroll_snap* on|off
+	Sets whether scroll containers snap by default. See *scroll* snap.
+	Default is _off_.
 
 *smart_borders* on|no_gaps|off
 	If smart_borders are _on_, borders will only be enabled if the workspace

@@ -1,3 +1,5 @@
+#include <math.h>
+#include <stdlib.h>
 #include <scenefx/types/wlr_scene.h>
 #include "sway/config.h"
 #include "sway/input/input-manager.h"
@@ -9,6 +11,7 @@
 #include "sway/tree/scroll.h"
 #include "sway/tree/workspace.h"
 
+#define SCROLL_STEP_PX 100
 #define SCROLL_ICON_GAP 4
 
 struct sway_scroll *node_get_scroll(struct sway_node *node) {
@@ -20,6 +23,48 @@ struct sway_scroll *node_get_scroll(struct sway_node *node) {
 	default:
 		return NULL;
 	}
+}
+
+bool scroll_snap_enabled(struct sway_scroll *scroll) {
+	return scroll->snap_set ? scroll->snap : config->scroll_snap;
+}
+
+double scroll_snap_point(list_t *children, enum sway_container_layout layout,
+		double offset, int dir) {
+	if (!children->length) {
+		return 0;
+	}
+	bool horiz = layout == L_SCROLL_H;
+	struct sway_container *first = children->items[0];
+	struct sway_container *last = children->items[children->length - 1];
+	// children are laid out at some offset; their distance to the first one
+	// is the offset that brings them to the viewport start
+	double origin = horiz ? first->pending.x : first->pending.y;
+	double view = horiz ? first->child_total_width : first->child_total_height;
+	double end = horiz ? last->pending.x + last->pending.width :
+		last->pending.y + last->pending.height;
+	double max = fmax(0, end - origin - view);
+
+	double best = dir > 0 ? max : dir < 0 ? 0 : offset;
+	double best_distance = INFINITY;
+	for (int i = 0; i < children->length; i++) {
+		struct sway_container *child = children->items[i];
+		double start = (horiz ? child->pending.x : child->pending.y) - origin;
+		double length = horiz ? child->pending.width : child->pending.height;
+		double points[] = {start, start + length - view};
+		for (int j = 0; j < 2; j++) {
+			double p = fmax(0, fmin(points[j], max));
+			if (dir == 0 && fabs(p - offset) < best_distance) {
+				best_distance = fabs(p - offset);
+				best = p;
+			} else if (dir > 0 && p > offset + 0.5 && p < best) {
+				best = p;
+			} else if (dir < 0 && p < offset - 0.5 && p > best) {
+				best = p;
+			}
+		}
+	}
+	return best;
 }
 
 void scroll_reveal(struct sway_container *con) {
@@ -120,6 +165,46 @@ bool scroll_clip_box(struct sway_container *con, struct wlr_scene_node *node,
 		clipped = true;
 	}
 	return clipped;
+}
+
+static list_t *pending_children(struct sway_node *parent,
+		enum sway_container_layout *layout) {
+	if (parent->type == N_WORKSPACE) {
+		*layout = parent->sway_workspace->layout;
+		return parent->sway_workspace->tiling;
+	}
+	*layout = parent->sway_container->pending.layout;
+	return parent->sway_container->pending.children;
+}
+
+void scroll_step(struct sway_node *parent, int steps) {
+	struct sway_scroll *scroll = node_get_scroll(parent);
+	enum sway_container_layout layout;
+	list_t *children = pending_children(parent, &layout);
+	if (scroll_snap_enabled(scroll)) {
+		for (int i = abs(steps); i > 0; i--) {
+			scroll->offset = scroll_snap_point(children, layout,
+				scroll->offset, steps > 0 ? 1 : -1);
+		}
+	} else {
+		scroll->offset += steps * SCROLL_STEP_PX;
+	}
+	arrange_node(parent);
+}
+
+void scroll_by_pixels(struct sway_node *parent, double delta) {
+	struct sway_scroll *scroll = node_get_scroll(parent);
+	if (!scroll_snap_enabled(scroll)) {
+		scroll->offset += delta;
+		arrange_node(parent);
+		return;
+	}
+	scroll->pending_delta += delta;
+	int steps = scroll->pending_delta / SCROLL_STEP_PX;
+	if (steps) {
+		scroll->pending_delta -= steps * SCROLL_STEP_PX;
+		scroll_step(parent, steps);
+	}
 }
 
 struct wlr_box scroll_viewport(enum sway_container_layout layout,

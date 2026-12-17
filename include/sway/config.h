@@ -610,6 +610,9 @@ struct sway_config {
 	bool hide_lone_tab;
 
 	// scroll layouts
+	bool scroll_snap;
+	double scroll_presets[8]; // child lengths as fractions of the viewport
+	int scroll_presets_len;
 	float scroll_background[4]; // behind the windows and the bar
 	int scroll_border; // outline around a scroll beside other windows, 0 for none
 	int scroll_gaps; // from the outer edge of the outline, -1 for the inner gap

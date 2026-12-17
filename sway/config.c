@@ -318,6 +318,10 @@ static void config_defaults(struct sway_config *config) {
 	config->hide_edge_borders_smart = ESMART_OFF;
 	config->hide_lone_tab = false;
 
+	config->scroll_snap = false;
+	config->scroll_presets_len = 4;
+	memcpy(config->scroll_presets, (double[]){1 / 3.0, 0.5, 2 / 3.0, 1.0},
+		4 * sizeof(double));
 	color_to_rgba(config->scroll_background, 0x222222FF);
 	config->scroll_border = 2;
 	config->scroll_gaps = -1;

@@ -185,6 +185,19 @@ output * bg @datadir@/backgrounds/swayng/Sway_Wallpaper_Blue_1920x1080.png fill
     bindsym $mod+s layout stacking
     bindsym $mod+w layout tabbed
     bindsym $mod+e layout toggle split
+    bindsym $mod+x layout scrollh
+    bindsym $mod+Shift+x layout scrollv
+
+    # Scroll containers: lengths, snapping, and $mod+wheel to scroll
+    bindsym $mod+comma scroll preset prev
+    bindsym $mod+period scroll preset next
+    bindsym $mod+n scroll snap toggle
+    bindsym $mod+Prior scroll prev page
+    bindsym $mod+Next scroll next page
+    bindsym --whole-window $mod+button4 scroll prev
+    bindsym --whole-window $mod+button5 scroll next
+    bindsym --whole-window $mod+button6 scroll left
+    bindsym --whole-window $mod+button7 scroll right
 
     # Make the current focus fullscreen
     bindsym $mod+f fullscreen
