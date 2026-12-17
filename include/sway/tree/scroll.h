@@ -7,6 +7,7 @@
 struct sway_container;
 struct sway_node;
 struct wlr_scene_node;
+struct wlr_scene_rect;
 struct wlr_scene_tree;
 enum sway_container_layout;
 
@@ -22,9 +23,57 @@ struct sway_scroll {
 
 	// Scene state, set when a transaction applies.
 	struct wlr_box viewport; // children area, in content tree coordinates
+	// Outline, for containers, and what fills it, in the content tree, created
+	// on demand.
+	struct wlr_scene_rect *border, *background;
+	struct wlr_scene_tree *bar; // in the content tree, created on demand
+	struct wlr_box bar_box; // bar strip, in layout coordinates
+	int bar_slot; // length of an icon and the gap after it, along the bar
+	int bar_shift; // pixels the icons are moved back to show the active one
 };
 
 struct sway_scroll *node_get_scroll(struct sway_node *node);
+
+/**
+ * Splits the box of a scroll parent into the children viewport, returned, and
+ * the scroll bar strip beside it, stored in `bar`. `content_length` is the
+ * length of the children along the axis; the bar is empty when it is hidden
+ * because they all fit. The bar stays clear of the `outline` pixels that an
+ * outline covers at the edges of the box.
+ */
+struct wlr_box scroll_viewport(enum sway_container_layout layout,
+		const struct wlr_box *box, double content_length, int outline,
+		struct wlr_box *bar);
+
+/**
+ * Draws the scroll bar of a parent in its content tree: an icon per child and
+ * a disc behind the active one. `bar` is in content tree coordinates, whose
+ * origin is at `origin_x`, `origin_y` in layout coordinates.
+ */
+void scroll_bar_arrange(struct sway_node *parent, struct wlr_scene_tree *content,
+		struct wlr_box *bar, double origin_x, double origin_y);
+
+void scroll_bar_disable(struct sway_scroll *scroll);
+
+void scroll_destroy_scene(struct sway_scroll *scroll);
+
+/**
+ * Whether the focus is on a scroll parent or inside it.
+ */
+bool scroll_has_focus(struct sway_node *parent);
+
+/**
+ * Returns the scroll parent whose bar is at the layout coordinates, given the
+ * node found there.
+ */
+struct sway_node *scroll_bar_at(struct sway_node *node, double lx, double ly);
+
+/**
+ * Returns the child whose icon is at the layout coordinates on the bar of
+ * `parent`, or NULL.
+ */
+struct sway_container *scroll_bar_child_at(struct sway_node *parent,
+		double lx, double ly);
 
 /**
  * Arranges the scrolls around a focused container so it scrolls into view.

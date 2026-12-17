@@ -214,7 +214,7 @@ static bool container_is_current_floating(struct sway_container *container) {
 }
 
 // scene rect wants premultiplied colors
-static void scene_rect_set_color(struct wlr_scene_rect *rect,
+void scene_rect_set_color(struct wlr_scene_rect *rect,
 		const float color[4], float opacity) {
 	const float premultiplied[] = {
 		color[0] * color[3] * opacity,
@@ -287,6 +287,17 @@ void container_update(struct sway_container *con) {
 		float *shadow_color = view_is_urgent(con->view) || con->current.focused ?
 				config->shadow_color : config->shadow_inactive_color;
 		scene_shadow_set_color(con->shadow, shadow_color, alpha);
+	}
+
+	if (con->scroll.border) {
+		// the colors of window borders
+		scene_rect_set_color(con->scroll.border, scroll_has_focus(&con->node) ?
+			config->border_colors.focused.child_border :
+			config->border_colors.unfocused.child_border, alpha);
+	}
+	if (con->scroll.background) {
+		scene_rect_set_color(con->scroll.background,
+			config->scroll_background, alpha);
 	}
 
 	if (con->title_bar.title_text) {
@@ -477,6 +488,7 @@ void container_arrange_title_bar(struct sway_container *con) {
 		&right_cut);
 
 	wlr_scene_node_set_position(&con->title_bar.border->node, 0, con->title_cut_top);
+	// A config reload can shrink the font before the cuts are updated
 	wlr_scene_rect_set_size(con->title_bar.border, width,
 		MAX(0, height - con->title_cut_top - con->title_cut_bottom));
 	wlr_scene_rect_set_corner_radii(con->title_bar.border, fx_corner_radii_extend(corners, thickness));
@@ -595,6 +607,7 @@ void container_destroy(struct sway_container *con) {
 		}
 	}
 
+	scroll_destroy_scene(&con->scroll);
 	scene_node_disown_children(con->content_tree);
 	wlr_scene_node_destroy(&con->scene_tree->node);
 	free(con);

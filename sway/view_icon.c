@@ -14,9 +14,12 @@
 #include "list.h"
 #include "log.h"
 #include "sway/sway_text_node.h"
+#include "sway/desktop/transaction.h"
+#include "sway/tree/arrange.h"
 #include "sway/tree/container.h"
 #include "sway/tree/root.h"
 #include "sway/tree/view.h"
+#include "sway/tree/workspace.h"
 #include "sway/view_icon.h"
 #include <wlr/types/wlr_xdg_shell.h>
 #include "swaybar/tray/icon.h"
@@ -548,7 +551,7 @@ static void view_icon_apply(struct sway_view *view, struct wlr_buffer *buffer,
 	int target = view_icon_preferred_size();
 	int dest = MIN(target, MIN(width, height));
 	wlr_scene_buffer_set_dest_size(icon, dest, dest);
-	wlr_scene_node_set_enabled(&icon->node, true);
+	wlr_scene_node_set_enabled(&icon->node, config->title_window_icon);
 	con->title_bar.icon_width = dest;
 	con->title_bar.icon_height = dest;
 	container_arrange_title_bar(con);
@@ -574,10 +577,23 @@ void xdg_toplevel_icon_manager_v1_handle_set_icon(struct wl_listener *listener,
 		return;
 	}
 	view_icon_set_xdg(view, event->icon);
+
+	// scroll bars copy the icon when they are arranged
+	struct sway_container *con = view->container;
+	struct sway_workspace *ws = con ? con->pending.workspace : NULL;
+	for (struct sway_container *c = con; c && ws; c = c->pending.parent) {
+		if (layout_is_scroll(c->pending.parent ?
+				c->pending.parent->pending.layout : ws->layout)) {
+			arrange_workspace(ws);
+			transaction_commit_dirty();
+			break;
+		}
+	}
 }
 
 void view_icon_update(struct sway_view *view) {
-	if (!config->title_window_icon || !view->container) {
+	// icons load even when title bars hide them, for the scroll bar
+	if (!view->container) {
 		view_icon_clear(view);
 		return;
 	}

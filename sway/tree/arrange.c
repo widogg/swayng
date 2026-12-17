@@ -19,9 +19,14 @@ double arrange_inner_gap(list_t *children) {
 	struct sway_container *child = children->items[0];
 	struct sway_workspace *ws = child->pending.workspace;
 	double inner_gap = ws ? ws->gaps_inner : 0;
-	// Descendants of tabbed/stacked containers don't have gaps
+	// Descendants of tabbed/stacked containers don't have gaps, unless the
+	// outline of a scroll sets them apart
 	for (struct sway_container *temp = child; temp; temp = temp->pending.parent) {
 		enum sway_container_layout layout = container_parent_layout(temp);
+		if (layout_is_scroll(layout) && temp->pending.parent &&
+				temp->pending.parent->pending.scroll_inset) {
+			break;
+		}
 		if (layout == L_TABBED || layout == L_STACKED) {
 			inner_gap = 0;
 		}
@@ -202,6 +207,22 @@ static double *scroll_fraction(struct sway_container *child, bool horiz) {
 	return horiz ? &child->width_fraction : &child->height_fraction;
 }
 
+// Whether other tiled windows show beside a container.
+static bool shares_workspace(struct sway_container *con) {
+	for (; con; con = con->pending.parent) {
+		if (con->pending.fullscreen_mode || container_is_floating(con)) {
+			return false;
+		}
+		enum sway_container_layout layout = container_parent_layout(con);
+		list_t *siblings = container_get_siblings(con);
+		if (siblings && siblings->length > 1 &&
+				layout != L_TABBED && layout != L_STACKED) {
+			return true;
+		}
+	}
+	return false;
+}
+
 static void apply_scroll_layout(list_t *children,
 		enum sway_container_layout layout, struct wlr_box *box,
 		struct sway_node *parent) {
@@ -210,6 +231,32 @@ static void apply_scroll_layout(list_t *children,
 		scroll->offset = 0;
 		return;
 	}
+	struct wlr_box inner = *box;
+	int outline = 0;
+	if (parent->type == N_CONTAINER) {
+		struct sway_container *con = parent->sway_container;
+		int border = config->scroll_border;
+		int gaps = config->scroll_gaps;
+		if (gaps < 0) {
+			gaps = border + MAX(con->pending.workspace->gaps_inner, border);
+		}
+		bool outlined = border && shares_workspace(con);
+		int inset = outlined ? gaps : 0;
+		if (box->width - 2 * inset < MIN_SANE_W ||
+				box->height - 2 * inset < MIN_SANE_H) {
+			outlined = false;
+			inset = 0;
+		}
+		con->pending.scroll_outlined = outlined;
+		con->pending.scroll_inset = inset;
+		outline = outlined ? MAX(0, border - inset) : 0;
+		inner.x += inset;
+		inner.y += inset;
+		inner.width -= 2 * inset;
+		inner.height -= 2 * inset;
+		box = &inner;
+	}
+	double gap = arrange_inner_gap(children);
 	bool horiz = layout == L_SCROLL_H;
 	double view_start = horiz ? box->x : box->y;
 	double view_length = horiz ? box->width : box->height;
@@ -240,8 +287,6 @@ static void apply_scroll_layout(list_t *children,
 	}
 	scroll->filled = sum > 0.999;
 	scroll->child_count = children->length;
-
-	double gap = arrange_inner_gap(children);
 
 	struct sway_node *focus =
 		seat_get_active_tiling_child(input_manager_current_seat(), parent);
@@ -283,13 +328,15 @@ static void apply_scroll_layout(list_t *children,
 	scroll->reveal = false;
 	scroll->offset = fmax(0, fmin(scroll->offset, total - view_length));
 
+	struct wlr_box bar;
+	struct wlr_box view = scroll_viewport(layout, box, total, outline, &bar);
 	double pos = view_start - round(scroll->offset);
 	for (int i = 0; i < children->length; i++) {
 		struct sway_container *child = children->items[i];
-		child->pending.x = horiz ? pos : box->x;
-		child->pending.y = horiz ? box->y : pos;
+		child->pending.x = horiz ? pos : view.x;
+		child->pending.y = horiz ? view.y : pos;
 		*(horiz ? &child->pending.height : &child->pending.width) =
-			horiz ? box->height : box->width;
+			horiz ? view.height : view.width;
 		pos += (horiz ? child->pending.width : child->pending.height) + gap;
 	}
 }

@@ -938,6 +938,40 @@ The default colors are:
 *kill*
 	Kills (closes) the currently focused container and all of its children.
 
+*scroll_background* <color>
+	Sets the color behind the windows and the bar of a scroll container, or of
+	a workspace with a scroll layout. Default is _#222222_.
+
+*scroll_bar* size <px>
+	Sets the thickness of the bar beside each scroll container, taken from
+	the container's own space. The bar shows the icon of each window, with a
+	disc behind the focused one; clicking an icon focuses that window. The
+	icons of a _scrollv_ container start below the title bar of its first
+	window. _0_ hides the bar. Default is _24_.
+
+*scroll_bar* show auto|always
+	With _auto_ the bar only shows when the windows do not all fit. Default is
+	_auto_.
+
+*scroll_bar* vertical left|right
+	Sets the side of the bar of _scrollv_ containers. Default is _right_.
+
+*scroll_bar* horizontal top|bottom
+	Sets the side of the bar of _scrollh_ containers. Default is _bottom_.
+
+*scroll_border* <px>
+	Sets the thickness of the outline around a scroll container and its bar.
+	It only shows beside other tiled windows, and *scroll_gaps* sets how far
+	inside it the windows start. _0_ disables it. Default is _2_.
+
+*scroll_gaps* <px>
+	Sets the space, from 0 to 1000 pixels, between the outer edge of the
+	outline of a scroll container and what it surrounds, on all four sides.
+	With _0_ the borders of the windows cover the outline; with its thickness
+	(see *scroll_border*) they touch it. Without this command the inner gap, or
+	the thickness of the outline when that is larger, is left inside the
+	outline. The outline is left out where the container is too small for it.
+
 *smart_borders* on|no_gaps|off
 	If smart_borders are _on_, borders will only be enabled if the workspace
 	has more than one visible child. If smart_borders is set to _no_gaps_,

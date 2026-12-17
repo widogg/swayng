@@ -295,6 +295,7 @@ void workspace_destroy(struct sway_workspace *workspace) {
 		}
 	}
 
+	scroll_destroy_scene(&workspace->scroll);
 	scene_node_disown_children(workspace->layers.tiling);
 	scene_node_disown_children(workspace->layers.fullscreen);
 	wlr_scene_node_destroy(&workspace->layers.tiling->node);

@@ -609,6 +609,15 @@ struct sway_config {
 	enum edge_border_smart_types hide_edge_borders_smart;
 	bool hide_lone_tab;
 
+	// scroll layouts
+	float scroll_background[4]; // behind the windows and the bar
+	int scroll_border; // outline around a scroll beside other windows, 0 for none
+	int scroll_gaps; // from the outer edge of the outline, -1 for the inner gap
+	int scroll_bar_size; // 0 hides the bar
+	bool scroll_bar_auto; // hides the bar while every child fits
+	bool scroll_bar_left; // for scrollv, else right
+	bool scroll_bar_top; // for scrollh, else bottom
+
 	// border colors
 	struct {
 		struct border_colors focused;

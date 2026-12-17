@@ -15,6 +15,7 @@
 #include "sway/output.h"
 #include "sway/server.h"
 #include "sway/scene_descriptor.h"
+#include "sway/tree/scroll.h"
 #include "sway/tree/view.h"
 #include "sway/tree/workspace.h"
 #include "log.h"
@@ -375,6 +376,22 @@ static void handle_button(struct sway_seat *seat, uint32_t time_msec,
 	// Handle mouse bindings
 	if (trigger_pointer_button_binding(seat, device, button, state, modifiers,
 			on_titlebar, on_border, on_contents, on_workspace)) {
+		return;
+	}
+
+	// Handle clicking an icon on a scroll bar, unless a surface covers it
+	struct sway_node *bar = surface ? NULL :
+		scroll_bar_at(node, cursor->cursor->x, cursor->cursor->y);
+	if (bar) {
+		struct sway_container *child = scroll_bar_child_at(bar,
+			cursor->cursor->x, cursor->cursor->y);
+		if (child && button == BTN_LEFT &&
+				state == WL_POINTER_BUTTON_STATE_PRESSED) {
+			seat_set_focus(seat, seat_get_focus_inactive(seat, &child->node));
+			scroll_reveal(child);
+			transaction_commit_dirty();
+		}
+		seat_pointer_notify_button(seat, time_msec, button, state);
 		return;
 	}
 

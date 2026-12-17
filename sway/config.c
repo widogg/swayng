@@ -318,6 +318,14 @@ static void config_defaults(struct sway_config *config) {
 	config->hide_edge_borders_smart = ESMART_OFF;
 	config->hide_lone_tab = false;
 
+	color_to_rgba(config->scroll_background, 0x222222FF);
+	config->scroll_border = 2;
+	config->scroll_gaps = -1;
+	config->scroll_bar_size = 24;
+	config->scroll_bar_auto = true;
+	config->scroll_bar_left = false;
+	config->scroll_bar_top = false;
+
 	config->has_focused_tab_title = false;
 
 	// border colors

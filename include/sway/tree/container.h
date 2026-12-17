@@ -83,6 +83,8 @@ struct sway_container_state {
 	enum sway_container_border border;
 	// a scroll shows a title bar on its windows, as tabs do
 	bool scroll_title;
+	bool scroll_outlined;
+	int scroll_inset; // from the edge of an outlined scroll to its windows
 	int border_thickness;
 	bool border_top;
 	bool border_bottom;
@@ -276,6 +278,9 @@ void container_update_representation(struct sway_container *container);
  * Return the height of a regular title bar.
  */
 size_t container_titlebar_height(void);
+
+void scene_rect_set_color(struct wlr_scene_rect *rect,
+		const float color[4], float opacity);
 
 void floating_calculate_constraints(int *min_width, int *max_width,
 		int *min_height, int *max_height);

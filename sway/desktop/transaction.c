@@ -480,15 +480,198 @@ static void arrange_inactive_child(struct sway_container *child,
 	disable_container(child);
 }
 
+// Returns the child of a scroll at the start or the end of its viewport, which
+// goes from `start` to `stop` along the axis.
+static struct sway_container *scroll_edge_child(list_t *children, bool horiz,
+		double start, double stop, bool end) {
+	struct sway_container *edge = children->items[0];
+	for (int i = 0; i < children->length; i++) {
+		struct sway_container *child = children->items[i];
+		double pos = horiz ? child->current.x : child->current.y;
+		double length = horiz ? child->current.width : child->current.height;
+		if (end ? pos < stop : pos + length > start) {
+			edge = child;
+			if (!end) {
+				break;
+			}
+		}
+	}
+	return edge;
+}
+
+// Returns the radius that follows the outer edge, border included, of the
+// window in a corner of the container.
+static int container_edge_radius(struct sway_container *con,
+		bool right, bool bottom) {
+	int inset = 0;
+	while (!con->view && con->current.children->length) {
+		list_t *children = con->current.children;
+		struct sway_container *last = children->items[children->length - 1];
+		struct sway_container *next = children->items[0];
+		switch (con->current.layout) {
+		case L_SCROLL_H:
+			inset += con->current.scroll_inset;
+			next = scroll_edge_child(children, true,
+				con->current.x + con->current.scroll_inset,
+				con->current.x + con->current.width - con->current.scroll_inset,
+				right);
+			break;
+		case L_SCROLL_V:
+			inset += con->current.scroll_inset;
+			next = scroll_edge_child(children, false,
+				con->current.y + con->current.scroll_inset,
+				con->current.y + con->current.height - con->current.scroll_inset,
+				bottom);
+			break;
+		case L_TABBED:
+		case L_STACKED:
+			if (!bottom) {
+				// the corner of a tab, which has the border whatever the window has
+				next = con->current.layout == L_TABBED && right ? last : next;
+				return next->corner_radius + next->current.border_thickness + inset;
+			}
+			if (con->current.focused_inactive_child) {
+				next = con->current.focused_inactive_child;
+			}
+			break;
+		case L_VERT:
+			next = bottom ? last : next;
+			break;
+		default:
+			next = right ? last : next;
+			break;
+		}
+		con = next;
+	}
+	enum sway_container_border border = container_shown_border(&con->current);
+	bool has_border = border == B_NORMAL || border == B_PIXEL;
+	return con->corner_radius + inset +
+		(has_border ? con->current.border_thickness : 0);
+}
+
+// Fills a scroll, its bar included, behind its windows.
+static void arrange_scroll_background(struct sway_scroll *scroll,
+		struct wlr_scene_tree *content, struct wlr_box *box,
+		struct fx_corner_radii corners) {
+	if (!scroll->background) {
+		scroll->background = wlr_scene_rect_create(content, 0, 0, (float[4]){0});
+		if (!scroll->background) {
+			return;
+		}
+	}
+	struct wlr_scene_node *node = &scroll->background->node;
+	wlr_scene_node_set_enabled(node, true);
+	wlr_scene_node_lower_to_bottom(node);
+	wlr_scene_node_set_position(node, box->x, box->y);
+	wlr_scene_rect_set_size(scroll->background,
+		MAX(0, box->width), MAX(0, box->height));
+	wlr_scene_rect_set_corner_radii(scroll->background, corners);
+}
+
+static void disable_scroll_background(struct sway_scroll *scroll) {
+	if (scroll->background) {
+		wlr_scene_node_set_enabled(&scroll->background->node, false);
+	}
+}
+
+// Fills a scroll, and outlines it when it sits beside other windows, its scroll
+// bar included. Like a window border, the outline frames the part that shows and
+// leaves the top to a title bar its parent draws.
+static void arrange_scroll_border(struct sway_container *con,
+		int width, int height, bool title_bar) {
+	struct sway_scroll *scroll = &con->scroll;
+	bool filled = layout_is_scroll(con->current.layout) &&
+		con->current.children->length;
+	bool outlined = filled && con->current.scroll_outlined;
+	if (outlined && !scroll->border) {
+		scroll->border = wlr_scene_rect_create(
+			con->content_tree, 0, 0, (float[4]){0});
+		if (!scroll->border) {
+			return;
+		}
+	}
+	if (scroll->border) {
+		wlr_scene_node_set_enabled(&scroll->border->node, outlined);
+	}
+	if (!filled) {
+		disable_scroll_background(scroll);
+		return;
+	}
+
+	struct wlr_box box = {0, 0, width, height};
+	scroll_clip_box(con, &con->content_tree->node, &box);
+	box.width = MAX(0, box.width);
+	box.height = MAX(0, box.height);
+
+	struct fx_corner_radii corners = corner_radii_none();
+	if (container_has_corner_radius(con)) {
+		corners = fx_corner_radii_filter(corner_radii_new(
+			container_edge_radius(con, false, false),
+			container_edge_radius(con, true, false),
+			container_edge_radius(con, true, true),
+			container_edge_radius(con, false, true)), con->tile_corners);
+	}
+	// Two smoothed edges in one place let what is behind them through. So the
+	// background ends below the outline or, without one, below the corners of
+	// the windows. An outline that ends where the windows start goes on below
+	// their corners.
+	if (!outlined) {
+		arrange_scroll_background(scroll, con->content_tree, &box,
+			fx_corner_radii_extend(corners, 2));
+		container_update(con);
+		return;
+	}
+
+	int border = config->scroll_border;
+	int top = title_bar ? border : 0;
+	int overlap = con->current.scroll_inset == border ? 2 : 0;
+	wlr_scene_node_lower_to_bottom(&scroll->border->node);
+	wlr_scene_node_set_position(&scroll->border->node, box.x, box.y);
+	wlr_scene_rect_set_size(scroll->border, box.width, box.height);
+	wlr_scene_rect_set_corner_radii(scroll->border, corners);
+	wlr_scene_rect_set_clipped_region(scroll->border, (struct clipped_region) {
+		.corners = fx_corner_radii_extend(corners, overlap - border),
+		.area = {border, top, MAX(0, box.width - 2 * border),
+			MAX(0, box.height - top - border)},
+	});
+	int below = border / 2;
+	int below_top = MIN(top, below);
+	struct wlr_box inner = {
+		.x = box.x + below,
+		.y = box.y + below_top,
+		.width = box.width - 2 * below,
+		.height = box.height - below_top - below,
+	};
+	arrange_scroll_background(scroll, con->content_tree, &inner,
+		fx_corner_radii_extend(corners, -below));
+	container_update(con);
+}
+
 // Lays out the children of a scroll at their layout positions relative to the
 // parent; each child clips itself against the viewport in _arrange_container.
 static void arrange_scroll_children(enum sway_container_layout layout,
-		list_t *children, struct wlr_scene_tree *content, struct sway_scroll *scroll,
-		double origin_x, double origin_y, int width, int height, int gaps,
-		struct fx_corner_radii corners) {
-	scroll->viewport = (struct wlr_box){0, 0, width, height};
-	struct wlr_box *vp = &scroll->viewport;
+		list_t *children, struct wlr_scene_tree *content, struct sway_node *parent,
+		double origin_x, double origin_y, int width, int height, int inset,
+		int gaps, struct fx_corner_radii corners) {
+	struct sway_scroll *scroll = node_get_scroll(parent);
+	struct wlr_box bar;
 	bool horiz = layout == L_SCROLL_H;
+	double content_length = 0;
+	if (children->length) {
+		struct sway_container *first = children->items[0];
+		struct sway_container *last = children->items[children->length - 1];
+		content_length = horiz ?
+			last->current.x + last->current.width - first->current.x :
+			last->current.y + last->current.height - first->current.y;
+	}
+	int outline = parent->type == N_CONTAINER &&
+		parent->sway_container->current.scroll_outlined ?
+		MAX(0, config->scroll_border - inset) : 0;
+	scroll->viewport = scroll_viewport(layout,
+		&(struct wlr_box){inset, inset, width - 2 * inset, height - 2 * inset},
+		content_length, outline, &bar);
+	scroll_bar_arrange(parent, content, &bar, origin_x, origin_y);
+	struct wlr_box *vp = &scroll->viewport;
 	for (int i = 0; i < children->length; i++) {
 		struct sway_container *child = children->items[i];
 		int x = round(child->current.x - origin_x);
@@ -908,11 +1091,16 @@ static void _arrange_container(struct sway_container *con,
 				container_has_shadow(con) &&
 				(con->current.layout == L_TABBED || con->current.layout == L_STACKED));
 
+		arrange_scroll_border(con, width, height, title_bar);
 		if (layout_is_scroll(con->current.layout)) {
+			bool outlined = con->current.scroll_outlined;
 			arrange_scroll_children(con->current.layout, con->current.children,
-				con->content_tree, &con->scroll, con->current.x, con->current.y,
-				width, height, gaps, con->tile_corners);
+				con->content_tree, &con->node, con->current.x, con->current.y,
+				width, height, con->current.scroll_inset,
+				outlined ? con->current.workspace->gaps_inner : gaps,
+				outlined ? corner_radii_all(1) : con->tile_corners);
 		} else {
+			scroll_bar_disable(&con->scroll);
 			arrange_children(con->current.layout, con->current.children,
 				con->current.focused_inactive_child, con->content_tree,
 				width, height, gaps, con->tile_corners);
@@ -1055,14 +1243,49 @@ static void arrange_workspace_floating(struct sway_workspace *ws) {
 	}
 }
 
+static void arrange_workspace_background(struct sway_workspace *ws,
+		int width, int height) {
+	list_t *children = ws->current.tiling;
+	if (!children->length) {
+		disable_scroll_background(&ws->scroll);
+		return;
+	}
+	bool horiz = ws->current.layout == L_SCROLL_H;
+	double start = horiz ? ws->current.x : ws->current.y;
+	double stop = start + (horiz ? width : height);
+	struct sway_container *first =
+		scroll_edge_child(children, horiz, start, stop, false);
+	struct sway_container *last =
+		scroll_edge_child(children, horiz, start, stop, true);
+	struct fx_corner_radii corners = corner_radii_none();
+	if (container_has_corner_radius(first)) {
+		corners = corner_radii_new(
+			container_edge_radius(first, false, false),
+			container_edge_radius(horiz ? last : first, true, false),
+			container_edge_radius(last, true, true),
+			container_edge_radius(horiz ? first : last, false, true));
+	}
+	// past the corners of the windows, as in arrange_scroll_border
+	arrange_scroll_background(&ws->scroll, ws->layers.tiling,
+		&(struct wlr_box){0, 0, width, height}, fx_corner_radii_extend(corners, 2));
+	if (ws->scroll.background) {
+		// clicks between the windows go to what is behind, as in other layouts
+		ws->scroll.background->accepts_input = false;
+		scene_rect_set_color(ws->scroll.background, config->scroll_background, 1.0f);
+	}
+}
+
 static void arrange_workspace_tiling(struct sway_workspace *ws,
 		int width, int height) {
 	if (layout_is_scroll(ws->current.layout)) {
 		arrange_scroll_children(ws->current.layout, ws->current.tiling,
-			ws->layers.tiling, &ws->scroll, ws->current.x, ws->current.y,
-			width, height, ws->gaps_inner, corner_radii_all(1));
+			ws->layers.tiling, &ws->node, ws->current.x, ws->current.y,
+			width, height, 0, ws->gaps_inner, corner_radii_all(1));
+		arrange_workspace_background(ws, width, height);
 		return;
 	}
+	scroll_bar_disable(&ws->scroll);
+	disable_scroll_background(&ws->scroll);
 	arrange_children(ws->current.layout, ws->current.tiling,
 		ws->current.focused_inactive_child, ws->layers.tiling,
 		width, height, ws->gaps_inner, corner_radii_all(1));
