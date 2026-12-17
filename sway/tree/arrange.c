@@ -12,6 +12,20 @@
 #include "list.h"
 #include "log.h"
 
+double arrange_inner_gap(list_t *children) {
+	struct sway_container *child = children->items[0];
+	struct sway_workspace *ws = child->pending.workspace;
+	double inner_gap = ws ? ws->gaps_inner : 0;
+	// Descendants of tabbed/stacked containers don't have gaps
+	for (struct sway_container *temp = child; temp; temp = temp->pending.parent) {
+		enum sway_container_layout layout = container_parent_layout(temp);
+		if (layout == L_TABBED || layout == L_STACKED) {
+			inner_gap = 0;
+		}
+	}
+	return inner_gap;
+}
+
 static void apply_horiz_layout(list_t *children, struct wlr_box *parent) {
 	if (!children->length) {
 		return;
@@ -51,22 +65,7 @@ static void apply_horiz_layout(list_t *children, struct wlr_box *parent) {
 		child->width_fraction /= total_width_fraction;
 	}
 
-	// Calculate gap size
-	double inner_gap = 0;
-	struct sway_container *child = children->items[0];
-	struct sway_workspace *ws = child->pending.workspace;
-	if (ws) {
-		inner_gap = ws->gaps_inner;
-	}
-	// Descendants of tabbed/stacked containers don't have gaps
-	struct sway_container *temp = child;
-	while (temp) {
-		enum sway_container_layout layout = container_parent_layout(temp);
-		if (layout == L_TABBED || layout == L_STACKED) {
-			inner_gap = 0;
-		}
-		temp = temp->pending.parent;
-	}
+	double inner_gap = arrange_inner_gap(children);
 	double total_gap = fmin(inner_gap * (children->length - 1),
 		fmax(0, parent->width - MIN_SANE_W * children->length));
 	double child_total_width = parent->width - total_gap;
@@ -136,22 +135,7 @@ static void apply_vert_layout(list_t *children, struct wlr_box *parent) {
 		child->height_fraction /= total_height_fraction;
 	}
 
-	// Calculate gap size
-	double inner_gap = 0;
-	struct sway_container *child = children->items[0];
-	struct sway_workspace *ws = child->pending.workspace;
-	if (ws) {
-		inner_gap = ws->gaps_inner;
-	}
-	// Descendants of tabbed/stacked containers don't have gaps
-	struct sway_container *temp = child;
-	while (temp) {
-		enum sway_container_layout layout = container_parent_layout(temp);
-		if (layout == L_TABBED || layout == L_STACKED) {
-			inner_gap = 0;
-		}
-		temp = temp->pending.parent;
-	}
+	double inner_gap = arrange_inner_gap(children);
 	double total_gap = fmin(inner_gap * (children->length - 1),
 		fmax(0, parent->height - MIN_SANE_H * children->length));
 	double child_total_height = parent->height - total_gap;

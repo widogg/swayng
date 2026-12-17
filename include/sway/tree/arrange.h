@@ -1,5 +1,6 @@
 #ifndef _SWAY_ARRANGE_H
 #define _SWAY_ARRANGE_H
+#include "list.h"
 
 struct sway_output;
 struct sway_workspace;
@@ -15,5 +16,10 @@ void arrange_output(struct sway_output *output);
 void arrange_root(void);
 
 void arrange_node(struct sway_node *node);
+
+/**
+ * Returns the gap between siblings, given all of them.
+ */
+double arrange_inner_gap(list_t *children);
 
 #endif
