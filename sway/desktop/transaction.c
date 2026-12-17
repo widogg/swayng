@@ -68,13 +68,7 @@ static bool con_has_title_bar(struct sway_container *con) {
 static void _arrange_container(struct sway_container *con,
 		int width, int height, int x, int y, bool title_bar, int gaps);
 
-static void anim_update_callback(void *data) {
-	struct sway_container *con = data;
-	// if there's a pending transaction there will be a re-arrange anyway
-	if (server.pending_transaction) {
-		return;
-	}
-
+static void anim_apply(struct sway_container *con) {
 	if (con->current.fullscreen_mode != FULLSCREEN_NONE) {
 		return;
 	}
@@ -94,6 +88,20 @@ static void anim_update_callback(void *data) {
 	if (!title_bar) {
 		container_update(con);
 	}
+}
+
+static void anim_update_callback(void *data) {
+	// if there's a pending transaction there will be a re-arrange anyway
+	if (!server.pending_transaction) {
+		anim_apply(data);
+	}
+}
+
+// The last frame may have been skipped above, and an arrange during the
+// animation returns early, so nothing else would leave the end state applied:
+// tabbed title bars kept the alpha of their last frame.
+static void anim_complete_callback(void *data) {
+	anim_apply(data);
 }
 
 static void close_anim_complete_callback(void *data) {
@@ -794,7 +802,8 @@ static void arrange_container(struct sway_container *con,
 		con->animation_state.from_width = width * POPIN_FACTOR;
 		con->animation_state.from_height = height * POPIN_FACTOR;
 		con->animation_state.from_alpha = 0.0f;
-		add_animation(&con->animation_state.animation, anim_update_callback, NULL);
+		add_animation(&con->animation_state.animation, anim_update_callback,
+			anim_complete_callback);
 	} else {
 		// move animation
 		snap_animation_position(con);
@@ -802,7 +811,8 @@ static void arrange_container(struct sway_container *con,
 		con->animation_state.from_height = con->animation_state.current_height;
 		con->animation_state.from_alpha = get_animated_value(con->animation_state.from_alpha,
 			con->animation_state.to_alpha, &con->animation_state.animation);
-		add_animation(&con->animation_state.animation, anim_update_callback, NULL);
+		add_animation(&con->animation_state.animation, anim_update_callback,
+			anim_complete_callback);
 	}
 
 	// arrange at starting state to "win" position race between animation start and the reparent
