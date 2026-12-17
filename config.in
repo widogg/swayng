@@ -210,6 +210,10 @@ output * bg @datadir@/backgrounds/swayng/Sway_Wallpaper_Blue_1920x1080.png fill
 
     # Move focus to the parent container
     bindsym $mod+a focus parent
+
+    # Show all workspaces. Tab and arrows move the selection; Enter, or releasing
+    # $mod after moving it, picks a window. Escape closes.
+    bindsym --no-repeat $mod+Tab overview
 #
 # Scratchpad:
 #

@@ -9,6 +9,7 @@
 #include "sway/config.h"
 #include "sway/scene_descriptor.h"
 #include "sway/desktop/idle_inhibit_v1.h"
+#include "sway/desktop/overview.h"
 #include "sway/desktop/transaction.h"
 #include "sway/input/cursor.h"
 #include "sway/input/input-manager.h"
@@ -1578,6 +1579,8 @@ static void transaction_progress(void) {
 	}
 	transaction_apply(server.queued_transaction);
 	arrange_root(root);
+	// before destroying the nodes that left the tree, which it may point to
+	overview_refresh();
 	cursor_rebase_all();
 	transaction_destroy(server.queued_transaction);
 	start_animations();

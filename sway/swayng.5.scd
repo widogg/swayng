@@ -313,6 +313,31 @@ set|plus|minus|toggle <amount>
 	A no operation command that can be used to override default behaviour. The
 	optional comment argument is ignored, but logged for debugging purposes.
 
+*overview* [enable|disable|toggle] [all|current|workspace]
+	Shows the windows of every output on the focused output, with _current_
+	only those of the focused output, or with _workspace_ only those of the
+	focused workspace. Hidden scratchpad windows always come last. Each
+	top-level container of a workspace, and each floating window, is a group,
+	laid out in rows in workspace order and scaled to fit. Inside a group split
+	windows keep their place. Windows of a scroll container, or of a workspace
+	with a scroll layout, follow each other as they scroll, in several lines
+	when that shows them larger. Windows of tabbed and stacked containers show
+	in a grid. Containers with more than one child get an outline at each
+	nesting level.
+
+	Arrow keys move the selection to the nearest window in that direction, and
+	Tab and Shift+Tab to the next and previous one. Enter or a click focuses the
+	window and switches to its workspace, and Escape closes. When a binding
+	opens the overview, releasing its modifiers also focuses the selected
+	window, if the selection moved while they were held; use _--no-repeat_ in
+	such a binding, or holding the key closes the overview again.
+
+	Dragging a window onto another group moves it to that group's
+	workspace. Windows receive no input while the overview is open, and
+	hidden workspaces show their last frame.
+	The overview closes when the session locks or its output goes away.
+	Without an argument it toggles all outputs.
+
 *reload*
 	Reloads the swayng config file and applies any changes. The config file is
 	located at path specified by the command line arguments when started,

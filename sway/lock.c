@@ -2,6 +2,7 @@
 #include <scenefx/types/wlr_scene.h>
 #include <wlr/types/wlr_session_lock_v1.h>
 #include "log.h"
+#include "sway/desktop/overview.h"
 #include "sway/input/cursor.h"
 #include "sway/input/keyboard.h"
 #include "sway/input/seat.h"
@@ -280,6 +281,9 @@ static void handle_session_lock(struct wl_listener *listener, void *data) {
 	wl_list_init(&sway_lock->outputs);
 
 	sway_log(SWAY_DEBUG, "session locked");
+
+	// it would keep the keys from the lock screen
+	overview_close();
 
 	struct sway_seat *seat;
 	wl_list_for_each(seat, &server.input->seats, link) {

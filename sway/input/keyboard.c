@@ -10,6 +10,7 @@
 #include <xkbcommon/xkbcommon-names.h>
 #include "sway/commands.h"
 #include "sway/input/input-manager.h"
+#include "sway/desktop/overview.h"
 #include "sway/input/keyboard.h"
 #include "sway/input/seat.h"
 #include "sway/input/cursor.h"
@@ -452,6 +453,13 @@ static void handle_key_event(struct sway_keyboard *keyboard,
 	struct key_info keyinfo;
 	update_keyboard_state(keyboard, event->keycode, event->state, &keyinfo);
 
+	if (overview_active() && event->state == WL_KEYBOARD_KEY_STATE_PRESSED &&
+			overview_handle_keysyms(keyinfo.translated_keysyms,
+				keyinfo.translated_keysyms_len)) {
+		free(device_identifier);
+		return;
+	}
+
 	bool handled = false;
 	// Identify active release binding
 	struct sway_binding *binding_released = NULL;
@@ -559,6 +567,9 @@ static void handle_key_event(struct sway_keyboard *keyboard,
 			handled = true;
 		}
 	}
+
+	// the overview keeps every key from clients
+	handled = handled || overview_active();
 
 	if (!handled) {
 		struct wlr_input_method_keyboard_grab_v2 *kb_grab = keyboard_get_im_grab(keyboard);
@@ -707,6 +718,7 @@ static void handle_modifier_event(struct sway_keyboard *keyboard) {
 
 		uint32_t modifiers = wlr_keyboard_get_modifiers(keyboard->wlr);
 		determine_bar_visibility(modifiers);
+		overview_handle_modifiers(modifiers);
 	}
 
 	if (keyboard->wlr->modifiers.group != keyboard->effective_layout) {
