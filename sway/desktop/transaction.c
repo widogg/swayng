@@ -55,9 +55,14 @@ static struct sway_transaction *transaction_create(void) {
 }
 
 static bool con_has_title_bar(struct sway_container *con) {
-	return !(con->current.parent &&
-		(con->current.parent->current.layout == L_STACKED ||
-		 con->current.parent->current.layout == L_TABBED));
+	enum sway_container_layout layout = L_NONE;
+	if (con->current.parent) {
+		layout = con->current.parent->current.layout;
+	} else if (con->current.workspace &&
+			list_find(con->current.workspace->current.tiling, con) != -1) {
+		layout = con->current.workspace->current.layout;
+	}
+	return layout != L_STACKED && layout != L_TABBED;
 }
 
 static void _arrange_container(struct sway_container *con,
