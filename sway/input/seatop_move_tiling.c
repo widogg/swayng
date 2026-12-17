@@ -251,7 +251,7 @@ static void handle_motion_postthreshold(struct sway_seat *seat) {
 		enum sway_container_layout layout = container_parent_layout(con);
 		struct wlr_box box;
 		node_get_box(node_get_parent(&con->node), &box);
-		if (layout == L_HORIZ || layout == L_TABBED) {
+		if (layout_is_horizontal(layout)) {
 			if (cursor->cursor->y < thresh_top) {
 				edge = WLR_EDGE_TOP;
 				if (thresh_top < box.y) thresh_top = box.y;
@@ -262,7 +262,7 @@ static void handle_motion_postthreshold(struct sway_seat *seat) {
 				box.height = box.y + box.height - thresh_bottom;
 				box.y = thresh_bottom;
 			}
-		} else if (layout == L_VERT || layout == L_STACKED) {
+		} else if (layout_is_vertical(layout)) {
 			if (cursor->cursor->x < thresh_left) {
 				edge = WLR_EDGE_LEFT;
 				if (thresh_left < box.x) thresh_left = box.x;
@@ -339,7 +339,7 @@ static void handle_pointer_motion(struct sway_seat *seat, uint32_t time_msec) {
 
 static bool is_parallel(enum sway_container_layout layout,
 		enum wlr_edges edge) {
-	bool layout_is_horiz = layout == L_HORIZ || layout == L_TABBED;
+	bool layout_is_horiz = layout_is_horizontal(layout);
 	bool edge_is_horiz = edge == WLR_EDGE_LEFT || edge == WLR_EDGE_RIGHT;
 	return layout_is_horiz == edge_is_horiz;
 }

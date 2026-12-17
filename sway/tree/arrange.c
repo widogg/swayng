@@ -6,6 +6,9 @@
 #include <wlr/types/wlr_output_layout.h>
 #include "sway/tree/arrange.h"
 #include "sway/tree/container.h"
+#include "sway/input/input-manager.h"
+#include "sway/input/seat.h"
+#include "sway/tree/scroll.h"
 #include "sway/output.h"
 #include "sway/tree/workspace.h"
 #include "sway/tree/view.h"
@@ -195,6 +198,102 @@ static void apply_stacked_layout(list_t *children, struct wlr_box *parent) {
 	}
 }
 
+static double *scroll_fraction(struct sway_container *child, bool horiz) {
+	return horiz ? &child->width_fraction : &child->height_fraction;
+}
+
+static void apply_scroll_layout(list_t *children,
+		enum sway_container_layout layout, struct wlr_box *box,
+		struct sway_node *parent) {
+	struct sway_scroll *scroll = node_get_scroll(parent);
+	if (!children->length) {
+		scroll->offset = 0;
+		return;
+	}
+	bool horiz = layout == L_SCROLL_H;
+	double view_start = horiz ? box->x : box->y;
+	double view_length = horiz ? box->width : box->height;
+	int min_length = horiz ? MIN_SANE_W : MIN_SANE_H;
+
+	// New children take the mean length of the others; nothing is normalized,
+	// so the children may add up to more than the viewport.
+	double known = 0;
+	int known_count = 0;
+	for (int i = 0; i < children->length; i++) {
+		double fraction = *scroll_fraction(children->items[i], horiz);
+		if (fraction > 0) {
+			known += fraction;
+			known_count++;
+		}
+	}
+	double fallback = known_count ? known / known_count : 1.0;
+
+	// A child that leaves a full scroll leaves no hole behind; one made short
+	// by resizing its children stays short.
+	double sum = known + fallback * (children->length - known_count);
+	if (scroll->filled && children->length < scroll->child_count && sum < 1) {
+		for (int i = 0; i < children->length; i++) {
+			double *fraction = scroll_fraction(children->items[i], horiz);
+			*fraction = (*fraction > 0 ? *fraction : fallback) / sum;
+		}
+		sum = 1;
+	}
+	scroll->filled = sum > 0.999;
+	scroll->child_count = children->length;
+
+	double gap = arrange_inner_gap(children);
+
+	struct sway_node *focus =
+		seat_get_active_tiling_child(input_manager_current_seat(), parent);
+	double focus_start = -1, focus_end = -1;
+	double total = 0, exact = 0;
+	for (int i = 0; i < children->length; i++) {
+		struct sway_container *child = children->items[i];
+		double *fraction = scroll_fraction(child, horiz);
+		if (*fraction <= 0) {
+			*fraction = fallback;
+		}
+		// A fraction covers the gap after the child, so fractions that add up
+		// to 1 fill the viewport. Rounding the edges keeps that true in pixels.
+		double start = round(exact);
+		exact += fmax(min_length, *fraction * (view_length + gap) - gap);
+		total = round(exact);
+		if (horiz) {
+			child->child_total_width = view_length;
+			child->pending.width = total - start;
+		} else {
+			child->child_total_height = view_length;
+			child->pending.height = total - start;
+		}
+		if (focus == &child->node) {
+			focus_start = start;
+			focus_end = total;
+		}
+		exact += gap;
+	}
+
+	if (scroll->reveal && focus_start >= 0) {
+		if (focus_start < scroll->offset ||
+				focus_end - focus_start > view_length) {
+			scroll->offset = focus_start;
+		} else if (focus_end > scroll->offset + view_length) {
+			scroll->offset = focus_end - view_length;
+		}
+	}
+	scroll->reveal = false;
+	scroll->offset = fmax(0, fmin(scroll->offset, total - view_length));
+
+	double pos = view_start - round(scroll->offset);
+	for (int i = 0; i < children->length; i++) {
+		struct sway_container *child = children->items[i];
+		child->pending.x = horiz ? pos : box->x;
+		child->pending.y = horiz ? box->y : pos;
+		*(horiz ? &child->pending.height : &child->pending.width) =
+			horiz ? box->height : box->width;
+		pos += (horiz ? child->pending.width : child->pending.height) + gap;
+	}
+}
+
 static void arrange_floating(list_t *floating) {
 	for (int i = 0; i < floating->length; ++i) {
 		struct sway_container *floater = floating->items[i];
@@ -203,7 +302,8 @@ static void arrange_floating(list_t *floating) {
 }
 
 static void arrange_children(list_t *children,
-		enum sway_container_layout layout, struct wlr_box *parent) {
+		enum sway_container_layout layout, struct wlr_box *parent,
+		struct sway_node *parent_node) {
 	// Calculate x, y, width and height of children
 	switch (layout) {
 	case L_HORIZ:
@@ -217,6 +317,10 @@ static void arrange_children(list_t *children,
 		break;
 	case L_STACKED:
 		apply_stacked_layout(children, parent);
+		break;
+	case L_SCROLL_H:
+	case L_SCROLL_V:
+		apply_scroll_layout(children, layout, parent, parent_node);
 		break;
 	case L_NONE:
 		apply_horiz_layout(children, parent);
@@ -241,7 +345,8 @@ void arrange_container(struct sway_container *container) {
 	}
 	struct wlr_box box;
 	container_get_box(container, &box);
-	arrange_children(container->pending.children, container->pending.layout, &box);
+	arrange_children(container->pending.children, container->pending.layout, &box,
+		&container->node);
 	node_set_dirty(&container->node);
 }
 
@@ -301,7 +406,8 @@ void arrange_workspace(struct sway_workspace *workspace) {
 	} else {
 		struct wlr_box box;
 		workspace_get_box(workspace, &box);
-		arrange_children(workspace->tiling, workspace->layout, &box);
+		arrange_children(workspace->tiling, workspace->layout, &box,
+			&workspace->node);
 		arrange_floating(workspace->floating);
 	}
 }

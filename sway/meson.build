@@ -243,6 +243,7 @@ sway_sources = files(
 	'tree/container.c',
 	'tree/node.c',
 	'tree/root.c',
+	'tree/scroll.c',
 	'tree/view.c',
 	'tree/workspace.c',
 	'tree/output.c',

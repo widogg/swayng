@@ -1,6 +1,7 @@
 #ifndef _SWAY_CONTAINER_H
 #define _SWAY_CONTAINER_H
 #include <scenefx/types/wlr_scene.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <sys/types.h>
 #include <wlr/types/wlr_compositor.h>
@@ -8,6 +9,7 @@
 #include "list.h"
 #include "sway/animation_manager.h"
 #include "sway/tree/node.h"
+#include "sway/tree/scroll.h"
 
 struct sway_view;
 struct sway_seat;
@@ -18,7 +20,23 @@ enum sway_container_layout {
 	L_VERT,
 	L_STACKED,
 	L_TABBED,
+	L_SCROLL_H,
+	L_SCROLL_V,
 };
+
+static inline bool layout_is_scroll(enum sway_container_layout layout) {
+	return layout == L_SCROLL_H || layout == L_SCROLL_V;
+}
+
+// Layouts whose children follow each other left to right
+static inline bool layout_is_horizontal(enum sway_container_layout layout) {
+	return layout == L_HORIZ || layout == L_TABBED || layout == L_SCROLL_H;
+}
+
+// Layouts whose children follow each other top to bottom
+static inline bool layout_is_vertical(enum sway_container_layout layout) {
+	return layout == L_VERT || layout == L_STACKED || layout == L_SCROLL_V;
+}
 
 enum sway_container_border {
 	B_NONE,
@@ -63,6 +81,8 @@ struct sway_container_state {
 	bool focused;
 
 	enum sway_container_border border;
+	// a scroll shows a title bar on its windows, as tabs do
+	bool scroll_title;
 	int border_thickness;
 	bool border_top;
 	bool border_bottom;
@@ -73,6 +93,12 @@ struct sway_container_state {
 	double content_x, content_y;
 	double content_width, content_height;
 };
+
+static inline enum sway_container_border container_shown_border(
+		const struct sway_container_state *state) {
+	return state->scroll_title && state->border == B_PIXEL ?
+		B_NORMAL : state->border;
+}
 
 struct sway_container {
 	struct sway_node node;
@@ -117,9 +143,15 @@ struct sway_container {
 	struct sway_container_state current;
 	struct sway_container_state pending;
 
+	struct sway_scroll scroll;
+	// Part of the view's content a scroll around it shows, relative to the
+	// content; empty when no scroll clips it.
+	struct wlr_box scroll_cut;
+
 	char *title;           // The view's title (unformatted)
 	char *formatted_title; // The title displayed in the title bar
 	int title_width;
+	int title_cut_top, title_cut_bottom; // rows of the title bar a scroll hides
 
 	char *title_format;
 

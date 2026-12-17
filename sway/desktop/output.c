@@ -255,7 +255,12 @@ void output_configure_scene(struct sway_output *output, struct wlr_scene_node *n
 	if (con) {
 		closest_con = con;
 		enum sway_container_layout layout = con->current.layout;
-		has_titlebar |= con->current.border == B_NORMAL || layout == L_STACKED || layout == L_TABBED;
+		has_titlebar |= container_shown_border(&con->current) == B_NORMAL ||
+			layout == L_STACKED || layout == L_TABBED;
+		// a scroll that cuts the title bar off hands its corners to the content
+		if (!wlr_box_empty(&con->scroll_cut) && !con->title_bar.tree->node.enabled) {
+			has_titlebar = false;
+		}
 	}
 
 	if (node->type == WLR_SCENE_NODE_TREE) {

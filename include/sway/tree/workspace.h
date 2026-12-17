@@ -41,6 +41,7 @@ struct sway_workspace {
 	int width, height;
 	enum sway_container_layout layout;
 	enum sway_container_layout prev_split_layout;
+	struct sway_scroll scroll;
 
 	struct side_gaps current_gaps;
 	int gaps_inner;

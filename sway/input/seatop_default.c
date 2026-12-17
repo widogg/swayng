@@ -59,6 +59,11 @@ static bool edge_is_external(struct sway_container *cont, enum wlr_edges edge) {
 	// Iterate the parents until we find one with the layout we want,
 	// then check if the child has siblings between it and the edge.
 	while (cont) {
+		// windows in a scroll have a free length, so both edges resize
+		if (container_parent_layout(cont) ==
+				(layout == L_HORIZ ? L_SCROLL_H : L_SCROLL_V)) {
+			return false;
+		}
 		if (container_parent_layout(cont) == layout) {
 			list_t *siblings = container_get_siblings(cont);
 			if (!siblings) {

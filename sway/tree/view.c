@@ -402,6 +402,8 @@ void view_autoconfigure(struct sway_view *view) {
 		}
 	}
 
+	con->pending.scroll_title = !container_is_floating(con) &&
+		layout_is_scroll(container_parent_layout(con));
 	if (!container_is_floating(con)) {
 		// In a tabbed or stacked container, the container's y is the top of the
 		// title area. We have to offset the surface y by the height of the title,
@@ -422,7 +424,7 @@ void view_autoconfigure(struct sway_view *view) {
 	}
 
 	double x, y, width, height;
-	switch (con->pending.border) {
+	switch (container_shown_border(&con->pending)) {
 	default:
 	case B_CSD:
 	case B_NONE:
@@ -1086,7 +1088,14 @@ void view_center_and_clip_surface(struct sway_view *view) {
 	// only make sure to clip the content if there is content to clip
 	if (!wl_list_empty(&con->view->content_tree->children)) {
 		struct wlr_box clip = {0};
-		if (clip_to_geometry) {
+		if (!wlr_box_empty(&con->scroll_cut)) {
+			clip = (struct wlr_box){
+				.x = con->view->geometry.x + con->scroll_cut.x,
+				.y = con->view->geometry.y + con->scroll_cut.y,
+				.width = con->scroll_cut.width,
+				.height = con->scroll_cut.height,
+			};
+		} else if (clip_to_geometry) {
 			clip = (struct wlr_box){
 				.x = con->view->geometry.x,
 				.y = con->view->geometry.y,

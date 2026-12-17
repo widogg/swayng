@@ -183,7 +183,7 @@ set|plus|minus|toggle <amount>
 	This can also be used with criteria to set an idle inhibitor for any
 	existing window or with _for_window_ to set idle inhibitors for future windows.
 
-*layout* default|splith|splitv|stacking|tabbed
+*layout* default|splith|splitv|stacking|tabbed|scrollh|scrollv
 	Sets the layout mode of the focused container.
 
 	When using the _stacking_ layout, only the focused window in the container is
@@ -192,13 +192,24 @@ set|plus|minus|toggle <amount>
 	The _tabbed_ layout is similar to _stacking_, but the windows’ list is vertically
 	split.
 
+	The _scrollh_ and _scrollv_ layouts place the windows left to right or top
+	to bottom, like _splith_ and _splitv_, but each window keeps its own width
+	or height instead of sharing the container: the container shows the part
+	that fits and scrolls to keep the focused window in view. Switching to a
+	scroll layout keeps every window at its current size; new windows take the
+	mean size of the others. Windows with a _pixel_ border show a title bar, as
+	in a _tabbed_ container. Windows cut by the edge of the scroll keep their
+	title bar in view, and only the outer corners of the scroll are rounded.
+	*resize* changes the length of one window and leaves the others alone.
+
 *layout* toggle [split|all]
 	Cycles the layout mode of the focused container though a preset list of
 	layouts. If no argument is given, then it cycles through stacking, tabbed
 	and the last split layout. If _split_ is given, then it cycles through
-	splith and splitv. If _all_ is given, then it cycles through every layout.
+	splith and splitv; from any other layout it returns to the last split one.
+	If _all_ is given, then it cycles through every layout.
 
-*layout* toggle [split|tabbed|stacking|splitv|splith] [split|tabbed|stacking|splitv|splith]...
+*layout* toggle [split|tabbed|stacking|splitv|splith|scrollh|scrollv] [split|tabbed|stacking|splitv|splith|scrollh|scrollv]...
 	Cycles the layout mode of the focused container through a list of layouts.
 
 *max_render_time* off|<msec>

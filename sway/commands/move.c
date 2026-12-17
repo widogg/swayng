@@ -81,9 +81,11 @@ static bool is_parallel(enum sway_container_layout layout,
 	switch (layout) {
 	case L_TABBED:
 	case L_HORIZ:
+	case L_SCROLL_H:
 		return dir == WLR_DIRECTION_LEFT || dir == WLR_DIRECTION_RIGHT;
 	case L_STACKED:
 	case L_VERT:
+	case L_SCROLL_V:
 		return dir == WLR_DIRECTION_UP || dir == WLR_DIRECTION_DOWN;
 	default:
 		return false;
@@ -764,6 +766,7 @@ static struct cmd_results *cmd_move_in_direction(
 			arrange_workspace(new_ws);
 		}
 	}
+	scroll_reveal(container);
 
 	if (container->view) {
 		ipc_event_window(container, "move");

@@ -15,6 +15,7 @@
 #include "sway/output.h"
 #include "sway/server.h"
 #include "sway/tree/container.h"
+#include "sway/tree/scroll.h"
 #include "sway/tree/node.h"
 #include "sway/tree/view.h"
 #include "sway/tree/workspace.h"
@@ -395,7 +396,55 @@ static void arrange_title_bar(struct sway_container *con,
 	wlr_scene_node_set_position(&con->title_bar.tree->node, x, y);
 
 	con->title_width = width;
+	con->title_cut_top = con->title_cut_bottom = 0;
 	container_arrange_title_bar(con);
+}
+
+// Narrows a title bar to the part the scrolls around it show, so the title stays
+// readable. Animation frames do not clip a title bar the parent manages again,
+// so clip that one where the animation leaves it.
+static void clip_title_bar(struct sway_container *con, int width, int height,
+		bool parent_managed) {
+	struct wlr_scene_node *node = &con->title_bar.tree->node;
+	bool sliding = parent_managed && con->animation_state.animation.initialized;
+	int dx = sliding ? con->animation_state.to_x - con->scene_tree->node.x : 0;
+	int dy = sliding ? con->animation_state.to_y - con->scene_tree->node.y : 0;
+	struct wlr_box box = {dx, dy, width, height};
+	if (!node->enabled || !scroll_clip_box(con, node, &box)) {
+		return;
+	}
+	box.x -= dx;
+	box.y -= dy;
+	if (box.width <= 0 || box.height <= 0) {
+		wlr_scene_node_set_enabled(node, false);
+	} else if (box.width != width || box.height != height) {
+		wlr_scene_node_set_position(node, node->x + box.x, node->y);
+		con->title_width = box.width;
+		con->title_cut_top = box.y;
+		con->title_cut_bottom = height - box.y - box.height;
+		container_arrange_title_bar(con);
+	}
+}
+
+// Trims a rect, in the coordinates of its container, to the visible box.
+static void clip_rect(struct wlr_scene_rect *rect, struct wlr_box *visible) {
+	struct wlr_box box = {
+		.x = rect->node.x,
+		.y = rect->node.y,
+		.width = rect->width,
+		.height = rect->height,
+	};
+	struct wlr_box shown;
+	if (!wlr_box_intersection(&shown, &box, visible)) {
+		wlr_scene_rect_set_size(rect, 0, 0);
+		return;
+	}
+	struct clipped_region region = rect->clipped_region;
+	region.area.x -= shown.x - box.x;
+	region.area.y -= shown.y - box.y;
+	wlr_scene_node_set_position(&rect->node, shown.x, shown.y);
+	wlr_scene_rect_set_size(rect, shown.width, shown.height);
+	wlr_scene_rect_set_clipped_region(rect, region);
 }
 
 static void disable_container(struct sway_container *con) {
@@ -429,6 +478,48 @@ static void arrange_inactive_child(struct sway_container *child,
 	child->animation_state.from_x = 0;
 	child->animation_state.from_y = y_pos;
 	disable_container(child);
+}
+
+// Lays out the children of a scroll at their layout positions relative to the
+// parent; each child clips itself against the viewport in _arrange_container.
+static void arrange_scroll_children(enum sway_container_layout layout,
+		list_t *children, struct wlr_scene_tree *content, struct sway_scroll *scroll,
+		double origin_x, double origin_y, int width, int height, int gaps,
+		struct fx_corner_radii corners) {
+	scroll->viewport = (struct wlr_box){0, 0, width, height};
+	struct wlr_box *vp = &scroll->viewport;
+	bool horiz = layout == L_SCROLL_H;
+	for (int i = 0; i < children->length; i++) {
+		struct sway_container *child = children->items[i];
+		int x = round(child->current.x - origin_x);
+		int y = round(child->current.y - origin_y);
+		int cwidth = horiz ? child->current.width : vp->width;
+		int cheight = horiz ? vp->height : child->current.height;
+
+		// Only the scroll's outer corners round: a child gets the corners on
+		// the viewport edges it reaches, or all of them as a gapped tile.
+		bool start = horiz ? x <= vp->x : y <= vp->y;
+		bool end = horiz ? x + cwidth >= vp->x + vp->width :
+			y + cheight >= vp->y + vp->height;
+		child->tile_corners = gaps > 0 ? corner_radii_all(1) : horiz ?
+			corner_radii_new(start ? corners.top_left : 0,
+				end ? corners.top_right : 0, end ? corners.bottom_right : 0,
+				start ? corners.bottom_left : 0) :
+			corner_radii_new(start ? corners.top_left : 0,
+				start ? corners.top_right : 0, end ? corners.bottom_right : 0,
+				end ? corners.bottom_left : 0);
+
+		wlr_scene_node_set_enabled(&child->border.tree->node, true);
+		wlr_scene_node_set_enabled(&child->blur->node, true);
+		wlr_scene_node_set_enabled(&child->shadow->node,
+				container_has_shadow(child) && child->view);
+		wlr_scene_node_reparent(&child->scene_tree->node, content);
+		if (cwidth > 0 && cheight > 0) {
+			arrange_container(child, cwidth, cheight, x, y, true, gaps);
+		} else {
+			disable_container(child);
+		}
+	}
 }
 
 // `corners` are the tile corners these children own together; each is handed
@@ -472,6 +563,8 @@ static void arrange_children(enum sway_container_layout layout, list_t *children
 			} else {
 				arrange_inactive_child(child, width, net_height, title_bar_height);
 			}
+			clip_title_bar(child, next_title_offset - title_offset,
+				title_bar_height, true);
 
 			title_offset = next_title_offset;
 		}
@@ -507,6 +600,7 @@ static void arrange_children(enum sway_container_layout layout, list_t *children
 			} else {
 				arrange_inactive_child(child, width, net_height, title_height);
 			}
+			clip_title_bar(child, width, title_bar_height, true);
 
 			y += title_bar_height;
 		}
@@ -568,6 +662,20 @@ static void _arrange_container(struct sway_container *con,
 	// make sure it's enabled for viewing
 	wlr_scene_node_set_enabled(&con->scene_tree->node, true);
 
+	// part of the container a scroll around it shows, in its coordinates
+	struct wlr_box visible = {0, 0, width, height};
+	bool in_scroll = scroll_clip_box(con, &con->scene_tree->node, &visible);
+	bool clipped = in_scroll && (visible.x != 0 || visible.y != 0 ||
+		visible.width != width || visible.height != height);
+	if (clipped && wlr_box_empty(&visible)) {
+		wlr_scene_node_set_enabled(&con->scene_tree->node, false);
+		return;
+	}
+	if (in_scroll) {
+		wlr_scene_node_set_enabled(&con->shadow->node,
+			container_has_shadow(con) && con->view && !clipped);
+	}
+
 	bool has_corner_radius = container_has_corner_radius(con);
 
 	if (container_has_shadow(con)) {
@@ -612,35 +720,47 @@ static void _arrange_container(struct sway_container *con,
 		int vert_border_offset = corner_radius;
 		int border_top = container_titlebar_height();
 		int border_width = con->current.border_thickness;
+		enum sway_container_border border = container_shown_border(&con->current);
+		// what the title bar leaves of the visible part; the borders frame it, so
+		// a window cut by a scroll is closed on every side
+		struct wlr_box body = visible;
 
-		if (title_bar && con->current.border != B_NORMAL) {
+		if (title_bar && border != B_NORMAL) {
 			wlr_scene_node_set_enabled(&con->title_bar.tree->node, false);
 			wlr_scene_node_set_enabled(&con->border.top->node, true);
 		} else {
 			wlr_scene_node_set_enabled(&con->border.top->node, false);
 		}
 
-		if (con->current.border == B_NORMAL) {
+		if (border == B_NORMAL) {
 			vert_border_offset = 0;
 			if (title_bar) {
 				con->title_bar.corners =
 					fx_corner_radii_filter(con->tile_corners, corner_radii_top(1));
-				arrange_title_bar(con, 0, 0, width, border_top);
+				// a scroll that cuts the top of the window pins its title bar to
+				// the edge, until the window has no room left for it
+				int title_y = clipped ?
+					MAX(0, MIN(visible.y, height - border_top)) : 0;
+				arrange_title_bar(con, 0, title_y, width, border_top);
+				clip_title_bar(con, width, border_top, false);
+				int body_y = MAX(visible.y, title_y + border_top);
+				body.height = MAX(0, visible.y + visible.height - body_y);
+				body.y = body_y;
 			} else {
 				border_top = 0;
 				// should be handled by the parent container
 			}
-		} else if (con->current.border == B_PIXEL) {
+		} else if (border == B_PIXEL) {
 			container_update(con);
 			border_top = title_bar && con->current.border_top ? border_width : 0;
 			if (!title_bar && !con->current.border_top) {
 				vert_border_offset = 0;
 			}
-		} else if (con->current.border == B_NONE) {
+		} else if (border == B_NONE) {
 			container_update(con);
 			border_top = 0;
 			border_width = 0;
-		} else if (con->current.border == B_CSD) {
+		} else if (border == B_CSD) {
 			if (con->dim_rect) {
 				container_update(con);
 			}
@@ -654,12 +774,14 @@ static void _arrange_container(struct sway_container *con,
 		int border_left = con->current.border_left ? border_width : 0;
 		int border_right = con->current.border_right ? border_width : 0;
 
-		int vert_border_height = MAX(0, height - border_top - border_bottom - vert_border_offset - corner_radius);
+		int body_top = border == B_NORMAL ? 0 : border_top;
+		int vert_border_height = MAX(0, body.height - body_top - border_bottom -
+			vert_border_offset - corner_radius);
 		wlr_scene_rect_set_size(con->border.left, border_left, vert_border_height);
 		wlr_scene_rect_set_size(con->border.right, border_right, vert_border_height);
 
 		if (border_top) {
-			wlr_scene_rect_set_size(con->border.top, width, border_top + corner_radius);
+			wlr_scene_rect_set_size(con->border.top, body.width, border_top + corner_radius);
 			wlr_scene_rect_set_corner_radii(con->border.top, fx_corner_radii_filter(
 				corner_radii_top(!has_corner_radius ? 0 : corner_radius + border_width),
 				con->tile_corners));
@@ -669,7 +791,7 @@ static void _arrange_container(struct sway_container *con,
 				.area = {
 					.x = border_width,
 					.y = border_width,
-					.width = width - 2 * border_width,
+					.width = MAX(0, body.width - 2 * border_width),
 					.height = border_top + corner_radius
 				}
 			});
@@ -678,7 +800,7 @@ static void _arrange_container(struct sway_container *con,
 		}
 
 		if (border_bottom) {
-			wlr_scene_rect_set_size(con->border.bottom, width, border_bottom + corner_radius);
+			wlr_scene_rect_set_size(con->border.bottom, body.width, border_bottom + corner_radius);
 			wlr_scene_rect_set_corner_radii(con->border.bottom, fx_corner_radii_filter(
 				corner_radii_bottom(!has_corner_radius ? 0 : corner_radius + border_width),
 				con->tile_corners));
@@ -691,7 +813,7 @@ static void _arrange_container(struct sway_container *con,
 				.area = {
 					.x = border_width,
 					.y = -1,
-					.width = width - 2 * border_width,
+					.width = MAX(0, body.width - 2 * border_width),
 					.height = border_bottom - border_width + corner_radius + 1,
 				}
 			});
@@ -699,22 +821,43 @@ static void _arrange_container(struct sway_container *con,
 			wlr_scene_rect_set_size(con->border.bottom, 0, 0);
 		}
 
-		wlr_scene_node_set_position(&con->border.top->node, 0, 0);
+		int body_bottom = body.y + body.height;
+		int side_y = body.y + body_top + vert_border_offset;
+		wlr_scene_node_set_position(&con->border.top->node, body.x, body.y);
 		wlr_scene_node_set_position(&con->border.bottom->node,
-			0, height - border_bottom - corner_radius);
-		wlr_scene_node_set_position(&con->border.left->node,
-			0, border_top + vert_border_offset);
+			body.x, body_bottom - border_bottom - corner_radius);
+		wlr_scene_node_set_position(&con->border.left->node, body.x, side_y);
 		wlr_scene_node_set_position(&con->border.right->node,
-			width - border_right, border_top + vert_border_offset);
+			body.x + body.width - border_right, side_y);
+		if (clipped) {
+			// the rounded ends can be taller than what is left of the window
+			clip_rect(con->border.top, &body);
+			clip_rect(con->border.bottom, &body);
+		}
 
-		int content_width = width - border_left - border_right;
-		int content_height = height - border_top - border_bottom;
+		struct wlr_box content = {
+			.x = body.x + border_left,
+			.y = body.y + body_top,
+			.width = body.width - border_left - border_right,
+			.height = body.height - body_top - border_bottom,
+		};
+		if (clipped && wlr_box_empty(&content)) {
+			content = (struct wlr_box){0};
+		}
+		con->scroll_cut = !clipped ? (struct wlr_box){0} : (struct wlr_box){
+			.x = content.x - border_left,
+			.y = content.y - border_top,
+			.width = content.width,
+			.height = content.height,
+		};
+		int content_width = content.width;
+		int content_height = content.height;
 
 		// only make sure to clip the content if there is content to clip
 		if (!wl_list_empty(&con->view->content_tree->children)) {
 			struct wlr_box clip = (struct wlr_box){
-				.x = con->view->geometry.x,
-				.y = con->view->geometry.y,
+				.x = con->view->geometry.x + con->scroll_cut.x,
+				.y = con->view->geometry.y + con->scroll_cut.y,
 				.width = content_width,
 				.height = content_height,
 			};
@@ -722,15 +865,18 @@ static void _arrange_container(struct sway_container *con,
 		}
 		con->animation_state.current_content_width = content_width;
 		con->animation_state.current_content_height = content_height;
+		// an empty clip shows the whole surface, so hide it instead
+		wlr_scene_node_set_enabled(&con->view->scene_tree->node,
+			content_width > 0 && content_height > 0);
 		if (content_width <= 0 || content_height <= 0) {
 			return;
 		}
 
 		// Dim
 		if (con->dim_rect) {
-			wlr_scene_node_set_position(&con->dim_rect->node, border_left, border_top);
+			wlr_scene_node_set_position(&con->dim_rect->node, content.x, content.y);
 			wlr_scene_rect_set_size(con->dim_rect, content_width, content_height);
-			bool has_titlebar = !title_bar || con->current.border == B_NORMAL;
+			bool has_titlebar = !title_bar || border == B_NORMAL;
 			wlr_scene_rect_set_corner_radii(con->dim_rect,
 				container_get_content_corners(con, con->corner_radius, has_titlebar));
 		}
@@ -738,11 +884,12 @@ static void _arrange_container(struct sway_container *con,
 		// make sure to reparent, it's possible that the client just came out of
 		// fullscreen mode where the parent of the surface is not the container
 		wlr_scene_node_reparent(&con->view->scene_tree->node, con->content_tree);
+		// clipped buffers keep their surface coordinates, so the view stays
 		wlr_scene_node_set_position(&con->view->scene_tree->node,
 			border_left, border_top);
 
 		wlr_scene_node_set_enabled(&con->blur->node, con->blur_enabled);
-		wlr_scene_node_set_position(&con->blur->node, border_left, border_top);
+		wlr_scene_node_set_position(&con->blur->node, content.x, content.y);
 		wlr_scene_blur_set_size(con->blur, content_width, content_height);
 
 		// the output handler for the view wants to detect events for the entire
@@ -761,9 +908,15 @@ static void _arrange_container(struct sway_container *con,
 				container_has_shadow(con) &&
 				(con->current.layout == L_TABBED || con->current.layout == L_STACKED));
 
-		arrange_children(con->current.layout, con->current.children,
-			con->current.focused_inactive_child, con->content_tree,
-			width, height, gaps, con->tile_corners);
+		if (layout_is_scroll(con->current.layout)) {
+			arrange_scroll_children(con->current.layout, con->current.children,
+				con->content_tree, &con->scroll, con->current.x, con->current.y,
+				width, height, gaps, con->tile_corners);
+		} else {
+			arrange_children(con->current.layout, con->current.children,
+				con->current.focused_inactive_child, con->content_tree,
+				width, height, gaps, con->tile_corners);
+		}
 	}
 }
 
@@ -850,6 +1003,7 @@ static void arrange_fullscreen(struct wlr_scene_tree *tree,
 
 		// if we only care about the view, disable any decorations
 		wlr_scene_node_set_enabled(&fs->scene_tree->node, false);
+		wlr_scene_node_set_enabled(fs_node, true);
 
 		// reconfigure the output handler (for foreign toplevel) to cover the
 		// view without container decorations
@@ -903,6 +1057,12 @@ static void arrange_workspace_floating(struct sway_workspace *ws) {
 
 static void arrange_workspace_tiling(struct sway_workspace *ws,
 		int width, int height) {
+	if (layout_is_scroll(ws->current.layout)) {
+		arrange_scroll_children(ws->current.layout, ws->current.tiling,
+			ws->layers.tiling, &ws->scroll, ws->current.x, ws->current.y,
+			width, height, ws->gaps_inner, corner_radii_all(1));
+		return;
+	}
 	arrange_children(ws->current.layout, ws->current.tiling,
 		ws->current.focused_inactive_child, ws->layers.tiling,
 		width, height, ws->gaps_inner, corner_radii_all(1));

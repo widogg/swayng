@@ -36,7 +36,7 @@ static struct sway_container *container_get_resize_sibling(
 	int index = container_sibling_index(con);
 	int offset = edge & (WLR_EDGE_TOP | WLR_EDGE_LEFT) ? -1 : 1;
 
-	if (siblings->length == 1) {
+	if (siblings->length == 1 || layout_is_scroll(container_parent_layout(con))) {
 		return NULL;
 	} else {
 		return siblings->items[index + offset];

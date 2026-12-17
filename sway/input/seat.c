@@ -32,6 +32,7 @@
 #include "sway/tree/arrange.h"
 #include "sway/tree/container.h"
 #include "sway/tree/root.h"
+#include "sway/tree/scroll.h"
 #include "sway/tree/view.h"
 #include "sway/tree/workspace.h"
 
@@ -1189,6 +1190,7 @@ static void seat_set_workspace_focus(struct sway_seat *seat, struct sway_node *n
 	if (container) {
 		seat_set_raw_focus(seat, &container->node);
 		seat_send_focus(&container->node, seat);
+		scroll_reveal(container);
 	}
 
 	// emit ipc events

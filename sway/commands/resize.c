@@ -49,7 +49,13 @@ struct sway_container *container_find_resize_parent(struct sway_container *con,
 	bool allow_first = axis != WLR_EDGE_TOP && axis != WLR_EDGE_LEFT;
 	bool allow_last = axis != WLR_EDGE_RIGHT && axis != WLR_EDGE_BOTTOM;
 
+	enum sway_container_layout scroll_layout =
+		is_horizontal(axis) ? L_SCROLL_H : L_SCROLL_V;
+
 	while (con) {
+		if (container_parent_layout(con) == scroll_layout) {
+			return con;
+		}
 		list_t *siblings = container_get_siblings(con);
 		int index = container_sibling_index(con);
 		if (container_parent_layout(con) == parallel_layout &&
@@ -76,6 +82,21 @@ void container_resize_tiled(struct sway_container *con,
 	}
 
 	if (container_is_scratchpad_hidden_or_child(con)) {
+		return;
+	}
+
+	if (layout_is_scroll(container_parent_layout(con))) {
+		bool horiz = is_horizontal(axis);
+		double length = horiz ? con->pending.width : con->pending.height;
+		if (!scroll_set_child_length(con, horiz, length + amount)) {
+			return;
+		}
+		struct sway_node *parent = node_get_parent(&con->node);
+		if (axis == WLR_EDGE_LEFT || axis == WLR_EDGE_TOP) {
+			// keep the other edge in place
+			node_get_scroll(parent)->offset += amount;
+		}
+		arrange_node(parent);
 		return;
 	}
 
@@ -250,7 +271,8 @@ static struct cmd_results *resize_adjust_tiled(uint32_t axis,
 		float pct = amount->amount / 100.0f;
 
 		if (is_horizontal(axis)) {
-            while (parent && parent->pending.layout != L_HORIZ) {
+            while (parent && parent->pending.layout != L_HORIZ &&
+					parent->pending.layout != L_SCROLL_H) {
                 parent = parent->pending.parent;
             }
             if (parent) {
@@ -259,7 +281,8 @@ static struct cmd_results *resize_adjust_tiled(uint32_t axis,
                 amount->amount = (float)current->pending.workspace->width * pct;
             }
 		} else {
-            while (parent && parent->pending.layout != L_VERT) {
+            while (parent && parent->pending.layout != L_VERT &&
+					parent->pending.layout != L_SCROLL_V) {
                 parent = parent->pending.parent;
             }
             if (parent) {
@@ -277,6 +300,7 @@ static struct cmd_results *resize_adjust_tiled(uint32_t axis,
 			current->height_fraction == old_height) {
 		return cmd_results_new(CMD_INVALID, "Cannot resize any further");
 	}
+	scroll_reveal(current);
 	return cmd_results_new(CMD_SUCCESS, NULL);
 }
 
@@ -295,7 +319,8 @@ static struct cmd_results *resize_set_tiled(struct sway_container *con,
 				width->unit == MOVEMENT_UNIT_DEFAULT) {
 			// Convert to px
 			struct sway_container *parent = con->pending.parent;
-			while (parent && parent->pending.layout != L_HORIZ) {
+			while (parent && parent->pending.layout != L_HORIZ &&
+					parent->pending.layout != L_SCROLL_H) {
 				parent = parent->pending.parent;
 			}
 			if (parent) {
@@ -316,7 +341,8 @@ static struct cmd_results *resize_set_tiled(struct sway_container *con,
 				height->unit == MOVEMENT_UNIT_DEFAULT) {
 			// Convert to px
 			struct sway_container *parent = con->pending.parent;
-			while (parent && parent->pending.layout != L_VERT) {
+			while (parent && parent->pending.layout != L_VERT &&
+					parent->pending.layout != L_SCROLL_V) {
 				parent = parent->pending.parent;
 			}
 			if (parent) {
@@ -331,6 +357,7 @@ static struct cmd_results *resize_set_tiled(struct sway_container *con,
 					height->amount - con->pending.height);
 		}
 	}
+	scroll_reveal(con);
 
 	return cmd_results_new(CMD_SUCCESS, NULL);
 }

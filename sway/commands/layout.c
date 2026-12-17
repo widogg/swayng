@@ -17,14 +17,19 @@ static enum sway_container_layout parse_layout_string(char *s) {
 		return L_TABBED;
 	} else if (strcasecmp(s, "stacking") == 0) {
 		return L_STACKED;
+	} else if (strcasecmp(s, "scrollh") == 0) {
+		return L_SCROLL_H;
+	} else if (strcasecmp(s, "scrollv") == 0) {
+		return L_SCROLL_V;
 	}
 	return L_NONE;
 }
 
 static const char expected_syntax[] =
-	"Expected 'layout default|tabbed|stacking|splitv|splith' or "
+	"Expected 'layout default|tabbed|stacking|splitv|splith|scrollv|scrollh' or "
 	"'layout toggle [split|all]' or "
-	"'layout toggle [split|tabbed|stacking|splitv|splith] [split|tabbed|stacking|splitv|splith]...'";
+	"'layout toggle [split|tabbed|stacking|splitv|splith|scrollv|scrollh] "
+	"[split|tabbed|stacking|splitv|splith|scrollv|scrollh]...'";
 
 static enum sway_container_layout toggle_split_layout(
 		enum sway_container_layout layout,
@@ -62,7 +67,9 @@ static enum sway_container_layout get_layout_toggle(int argc, char **argv,
 		if (strcasecmp(argv[1], "all") == 0) {
 			return layout == L_HORIZ ? L_VERT :
 				layout == L_VERT ? L_STACKED :
-				layout == L_STACKED ? L_TABBED : L_HORIZ;
+				layout == L_STACKED ? L_TABBED :
+				layout == L_TABBED ? L_SCROLL_H :
+				layout == L_SCROLL_H ? L_SCROLL_V : L_HORIZ;
 		}
 		return L_NONE;
 	}
@@ -169,8 +176,10 @@ struct cmd_results *cmd_layout(int argc, char **argv) {
 		return cmd_results_new(CMD_INVALID, "%s", expected_syntax);
 	}
 	if (new_layout != old_layout) {
+		bool was_split = old_layout == L_HORIZ || old_layout == L_VERT;
+		struct wlr_box box;
 		if (container) {
-			if (old_layout != L_TABBED && old_layout != L_STACKED) {
+			if (was_split) {
 				container->prev_split_layout = old_layout;
 			}
 			container->pending.layout = new_layout;
@@ -182,11 +191,25 @@ struct cmd_results *cmd_layout(int argc, char **argv) {
 			container->pending.layout = new_layout;
 			container_update_representation(container);
 		} else {
-			if (old_layout != L_TABBED && old_layout != L_STACKED) {
+			if (was_split) {
 				workspace->prev_split_layout = old_layout;
 			}
 			workspace->layout = new_layout;
 			workspace_update_representation(workspace);
+		}
+		if (layout_is_scroll(new_layout)) {
+			if (container) {
+				container_get_box(container, &box);
+				scroll_keep_child_sizes(container->pending.children,
+					new_layout, &box);
+			} else {
+				workspace_get_box(workspace, &box);
+				scroll_keep_child_sizes(workspace->tiling, new_layout, &box);
+			}
+			struct sway_scroll *scroll =
+				container ? &container->scroll : &workspace->scroll;
+			scroll->offset = 0;
+			scroll->reveal = true;
 		}
 		if (root->fullscreen_global) {
 			arrange_root();

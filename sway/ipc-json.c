@@ -59,6 +59,10 @@ static const char *ipc_json_layout_description(enum sway_container_layout l) {
 		return "tabbed";
 	case L_STACKED:
 		return "stacked";
+	case L_SCROLL_H:
+		return "scrollh";
+	case L_SCROLL_V:
+		return "scrollv";
 	case L_NONE:
 		break;
 	}
@@ -68,8 +72,10 @@ static const char *ipc_json_layout_description(enum sway_container_layout l) {
 static const char *ipc_json_orientation_description(enum sway_container_layout l) {
 	switch (l) {
 	case L_VERT:
+	case L_SCROLL_V:
 		return "vertical";
 	case L_HORIZ:
+	case L_SCROLL_H:
 		return "horizontal";
 	default:
 		return "none";
@@ -629,7 +635,7 @@ static void get_deco_rect(struct sway_container *c, struct wlr_box *deco_rect) {
 	bool tab_or_stack = (parent_layout == L_TABBED || parent_layout == L_STACKED)
 		&& ((siblings && siblings->length > 1) || !config->hide_lone_tab);
 	if (((!tab_or_stack || container_is_floating(c)) &&
-				c->current.border != B_NORMAL) ||
+				container_shown_border(&c->current) != B_NORMAL) ||
 			c->pending.fullscreen_mode != FULLSCREEN_NONE ||
 			c->pending.workspace == NULL) {
 		deco_rect->x = deco_rect->y = deco_rect->width = deco_rect->height = 0;
