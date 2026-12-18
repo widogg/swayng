@@ -42,6 +42,20 @@ static bool is_horizontal(uint32_t axis) {
 	return axis & (WLR_EDGE_LEFT | WLR_EDGE_RIGHT);
 }
 
+static uint32_t opposite_edge(uint32_t edge) {
+	switch (edge) {
+	case WLR_EDGE_LEFT:
+		return WLR_EDGE_RIGHT;
+	case WLR_EDGE_RIGHT:
+		return WLR_EDGE_LEFT;
+	case WLR_EDGE_TOP:
+		return WLR_EDGE_BOTTOM;
+	case WLR_EDGE_BOTTOM:
+		return WLR_EDGE_TOP;
+	}
+	return edge;
+}
+
 struct sway_container *container_find_resize_parent(struct sway_container *con,
 		uint32_t axis) {
 	enum sway_container_layout parallel_layout =
@@ -490,18 +504,22 @@ static struct cmd_results *cmd_resize_set(int argc, char **argv) {
 }
 
 /**
- * resize <grow|shrink> <args>
+ * resize <grow|shrink|move> <args>
  *
  * args: <direction>
  * args: <direction> <amount> <unit>
  * args: <direction> <amount> <unit> or <amount> <other_unit>
+ *
+ * multiplier 0 means `resize move`: move a border towards the direction,
+ * growing or shrinking the container depending on which border can move.
  */
 static struct cmd_results *cmd_resize_adjust(int argc, char **argv,
 		int multiplier) {
-	const char usage[] = "Expected 'resize grow|shrink <direction> "
+	const char usage[] = "Expected 'resize grow|shrink|move <direction> "
 		"[<amount> px|ppt [or <amount> px|ppt]]'";
 	uint32_t axis = parse_resize_axis(*argv);
-	if (axis == WLR_EDGE_NONE) {
+	if (axis == WLR_EDGE_NONE || (multiplier == 0 &&
+			(axis == AXIS_HORIZONTAL || axis == AXIS_VERTICAL))) {
 		return cmd_results_new(CMD_INVALID, "%s", usage);
 	}
 	--argc; ++argv;
@@ -543,10 +561,24 @@ static struct cmd_results *cmd_resize_adjust(int argc, char **argv,
 		second_amount.unit = MOVEMENT_UNIT_INVALID;
 	}
 
+	struct sway_container *con = config->handler_context.container;
+	if (multiplier == 0) {
+		// Floating or in a scroll: move the right/bottom edge. Else grow towards
+		// the direction, or shrink from the opposite border if nothing is there.
+		struct sway_container *resized = container_is_floating(con) ? con :
+			container_find_resize_parent(con, axis);
+		bool free_length = resized && (container_is_floating(con) ||
+			layout_is_scroll(container_parent_layout(resized)));
+		bool flip = free_length ?
+			axis == WLR_EDGE_LEFT || axis == WLR_EDGE_TOP : !resized;
+		multiplier = flip ? -1 : 1;
+		if (flip) {
+			axis = opposite_edge(axis);
+		}
+	}
 	first_amount.amount *= multiplier;
 	second_amount.amount *= multiplier;
 
-	struct sway_container *con = config->handler_context.container;
 	if (container_is_floating(con)) {
 		// Floating containers can only resize in px. Choose an amount which
 		// uses px, with fallback to an amount that specified no unit.
@@ -602,8 +634,11 @@ struct cmd_results *cmd_resize(int argc, char **argv) {
 	if (strcasecmp(argv[0], "shrink") == 0) {
 		return cmd_resize_adjust(argc - 1, &argv[1], -1);
 	}
+	if (strcasecmp(argv[0], "move") == 0) {
+		return cmd_resize_adjust(argc - 1, &argv[1], 0);
+	}
 
-	const char usage[] = "Expected 'resize <shrink|grow> "
+	const char usage[] = "Expected 'resize <shrink|grow|move> "
 		"<width|height|up|down|left|right> [<amount>] [px|ppt]'";
 
 	return cmd_results_new(CMD_INVALID, "%s", usage);

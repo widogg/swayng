@@ -354,6 +354,13 @@ set|plus|minus|toggle <amount>
 	specified direction. If _width_ or _height_ is specified, space will be
 	taken/given from all other containers.
 
+*resize* move up|right|down|left [<amount> [px|ppt]]
+	Moves a border of the currently focused container towards the given
+	direction by _amount_, with the same units as *resize* grow. A tiled
+	container moves the border on that side, growing; if no container is on
+	that side, it moves the opposite border, shrinking. A floating container,
+	or one in a scroll along that direction, moves its right or bottom edge.
+
 *resize* set height <height> [px|ppt]
 	Sets the height of the container to _height_, specified in pixels or
 	percentage points. If the units are omitted, floating containers are
