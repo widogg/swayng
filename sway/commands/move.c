@@ -730,6 +730,12 @@ static struct cmd_results *cmd_move_in_direction(
 		workspace_consider_destroy(old_ws);
 	}
 
+	if (container->node.destroying) {
+		// workspace_squash() replaced the container with its children
+		arrange_root();
+		return cmd_results_new(CMD_SUCCESS, NULL);
+	}
+
 	struct sway_workspace *new_ws = container->pending.workspace;
 
 	if (root->fullscreen_global) {
