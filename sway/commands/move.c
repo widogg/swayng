@@ -675,6 +675,20 @@ static struct cmd_results *cmd_move_workspace(int argc, char **argv) {
 	return cmd_results_new(CMD_SUCCESS, NULL);
 }
 
+// A split around a single window looks like the window itself, so a move that
+// only leaves the split would seem to do nothing.
+static void unwrap_lone_window(struct sway_container *con) {
+	struct sway_container *parent;
+	while (!con->pending.fullscreen_mode && (parent = con->pending.parent) &&
+			parent->pending.children->length == 1 &&
+			(parent->pending.layout == L_HORIZ ||
+				parent->pending.layout == L_VERT) &&
+			!parent->pending.fullscreen_mode && !container_is_floating(parent)) {
+		container_replace(parent, con);
+		container_begin_destroy(parent);
+	}
+}
+
 static struct cmd_results *cmd_move_in_direction(
 		enum wlr_direction direction, int argc, char **argv) {
 	int move_amt = 10;
@@ -715,11 +729,15 @@ static struct cmd_results *cmd_move_in_direction(
 		container_floating_move_to(container, lx, ly);
 		return cmd_results_new(CMD_SUCCESS, NULL);
 	}
+	unwrap_lone_window(container);
 	struct sway_workspace *old_ws = container->pending.workspace;
 	struct sway_container *old_parent = container->pending.parent;
 
 	if (!container_move_in_direction(container, direction)) {
-		// Container didn't move
+		// Container didn't move, but it may have lost its split
+		if (old_ws) {
+			arrange_workspace(old_ws);
+		}
 		return cmd_results_new(CMD_SUCCESS, NULL);
 	}
 
