@@ -50,6 +50,7 @@ sway_sources = files(
 	'commands/animation_duration_ms.c',
 	'commands/allow_tearing.c',
 	'commands/assign.c',
+	'commands/auto_split.c',
 	'commands/bar.c',
 	'commands/bind.c',
 	'commands/blur.c',

@@ -111,6 +111,8 @@ sway_cmd cmd_exec_process;
 sway_cmd cmd_allow_tearing;
 sway_cmd cmd_animation_duration_ms;
 sway_cmd cmd_assign;
+sway_cmd cmd_auto_split;
+sway_cmd cmd_auto_split_keep;
 sway_cmd cmd_bar;
 sway_cmd cmd_bindcode;
 sway_cmd cmd_bindgesture;

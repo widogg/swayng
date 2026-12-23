@@ -500,6 +500,16 @@ animation_duration_ms <value>
 
 		for_window <criteria> move container to output <output>
 
+*auto_split* on|off|toggle
+	When on, a new tiled window splits the focused window along its longer
+	side, so that splits alternate between horizontal and vertical. Windows
+	that open in a tabbed, stacked or scroll container, or beside a fullscreen
+	window, are placed as usual. The default is _off_.
+
+*auto_split_keep* <percent>
+	The share of its space, from 1 to 99, that the focused window keeps when
+	*auto_split* splits it. The new window gets the rest. The default is 50.
+
 *bindsym* [--whole-window] [--border] [--exclude-titlebar] [--release] [--locked] \
 [--to-code] [--input-device=<device>] [--no-warn] [--no-repeat] [--inhibited] \
 [Group<1-4>+]<key combo> <command>

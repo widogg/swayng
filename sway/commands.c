@@ -44,6 +44,8 @@ struct cmd_results *checkarg(int argc, const char *name, enum expected_args type
 static const struct cmd_handler handlers[] = {
 	{ "animation_duration_ms", cmd_animation_duration_ms },
 	{ "assign", cmd_assign },
+	{ "auto_split", cmd_auto_split },
+	{ "auto_split_keep", cmd_auto_split_keep },
 	{ "bar", cmd_bar },
 	{ "bindcode", cmd_bindcode },
 	{ "bindgesture", cmd_bindgesture },

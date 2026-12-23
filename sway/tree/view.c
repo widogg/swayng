@@ -838,6 +838,34 @@ static void handle_foreign_destroy(
 	wl_list_remove(&view->foreign_destroy.link);
 }
 
+static void auto_split(struct sway_container *target,
+		struct sway_container *con, enum sway_container_layout along) {
+	enum sway_container_layout layout = container_parent_layout(con);
+	list_t *siblings = container_get_siblings(con);
+	int index = siblings ? list_find(siblings, con) : -1;
+	if (index < 1 || siblings->items[index - 1] != target ||
+			container_is_floating(con) ||
+			(layout != L_HORIZ && layout != L_VERT) ||
+			con->pending.fullscreen_mode || target->pending.fullscreen_mode) {
+		return;
+	}
+
+	if (layout != along) {
+		container_detach(con);
+		container_split(target, along);
+		container_add_sibling(target, con, 1);
+	}
+
+	double *kept = along == L_HORIZ ?
+		&target->width_fraction : &target->height_fraction;
+	double *given = along == L_HORIZ ?
+		&con->width_fraction : &con->height_fraction;
+	double total = *kept > 0 ? *kept : 1;
+	*kept = total * config->auto_split_keep;
+	*given = total - *kept;
+	arrange_workspace(con->pending.workspace);
+}
+
 void view_map(struct sway_view *view, struct wlr_surface *wlr_surface,
 			  bool fullscreen, struct wlr_output *fullscreen_output,
 			  bool decoration) {
@@ -929,7 +957,11 @@ void view_map(struct sway_view *view, struct wlr_surface *wlr_surface,
 			&view->foreign_destroy);
 
 	struct sway_container *container = view->container;
+	enum sway_container_layout along = L_HORIZ;
 	if (target_sibling) {
+		if (target_sibling->pending.height > target_sibling->pending.width) {
+			along = L_VERT;
+		}
 		container_add_sibling(target_sibling, container, 1);
 	} else if (ws) {
 		container = workspace_add_tiling(ws, container);
@@ -976,6 +1008,12 @@ void view_map(struct sway_view *view, struct wlr_surface *wlr_surface,
 	}
 
 	view_execute_criteria(view);
+
+	// Wait for the criteria: a window that they float or move away must not
+	// leave a split behind.
+	if (config->auto_split && target_sibling) {
+		auto_split(target_sibling, view->container, along);
+	}
 
 	bool set_focus = should_focus(view);
 
