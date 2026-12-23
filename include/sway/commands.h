@@ -169,6 +169,7 @@ sway_cmd cmd_inhibit_idle;
 sway_cmd cmd_input;
 sway_cmd cmd_seat;
 sway_cmd cmd_ipc;
+sway_cmd cmd_ipc_buffer_limit;
 sway_cmd cmd_kill;
 sway_cmd cmd_layer_effects;
 sway_cmd cmd_layout;

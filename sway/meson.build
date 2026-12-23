@@ -90,6 +90,7 @@ sway_sources = files(
 	'commands/gesture.c',
 	'commands/hide_edge_borders.c',
 	'commands/inhibit_idle.c',
+	'commands/ipc_buffer_limit.c',
 	'commands/kill.c',
 	'commands/mark.c',
 	'commands/max_render_time.c',

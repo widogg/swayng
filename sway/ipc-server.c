@@ -943,16 +943,16 @@ bool ipc_send_reply(struct ipc_client *client, enum ipc_command_type payload_typ
 	memcpy(data + sizeof(ipc_magic), &payload_length, sizeof(payload_length));
 	memcpy(data + sizeof(ipc_magic) + sizeof(payload_length), &payload_type, sizeof(payload_type));
 
-	while (client->write_buffer_len + IPC_HEADER_SIZE + payload_length >=
-				 client->write_buffer_size) {
-		client->write_buffer_size *= 2;
-	}
-
-	if (client->write_buffer_size > 4e6) { // 4 MB
+	size_t needed = client->write_buffer_len + IPC_HEADER_SIZE + payload_length;
+	if (needed >= config->ipc_buffer_limit) {
 		sway_log(SWAY_ERROR, "Client write buffer too big (%zu), disconnecting client",
-				client->write_buffer_size);
+				needed);
 		ipc_client_disconnect(client);
 		return false;
+	}
+
+	while (needed >= client->write_buffer_size) {
+		client->write_buffer_size *= 2;
 	}
 
 	char *new_buffer = realloc(client->write_buffer, client->write_buffer_size);

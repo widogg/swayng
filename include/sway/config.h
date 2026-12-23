@@ -554,6 +554,7 @@ struct sway_config {
 	enum sway_container_layout default_orientation;
 	bool auto_split;
 	double auto_split_keep; // fraction left to the window that is split
+	size_t ipc_buffer_limit; // unread bytes that disconnect an IPC client
 	enum sway_container_layout default_layout;
 	char *font; // Used for IPC.
 	PangoFontDescription *font_description; // Used internally for rendering and validating.

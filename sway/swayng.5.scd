@@ -991,6 +991,11 @@ The default colors are:
 	devices. A list of input device names may be obtained via *swayngmsg -t
 	get_inputs*.
 
+*ipc_buffer_limit* <MiB>
+	How much data, from 1 to 1024 MiB, may wait for an IPC client that does not
+	read it. A client that reaches the limit is disconnected, and some bars do
+	not reconnect. The default is 2.
+
 *seat* <seat> <seat-subcommands...>
 	For details on seat subcommands, see *swayng-input*(5).
 

@@ -261,6 +261,7 @@ static void config_defaults(struct sway_config *config) {
 	config->default_orientation = L_NONE;
 	config->auto_split = false;
 	config->auto_split_keep = 0.5;
+	config->ipc_buffer_limit = 2 * 1024 * 1024;
 	if (!(config->font = strdup("monospace 10"))) goto cleanup;
 	config->font_description = pango_font_description_from_string(config->font);
 	config->urgent_timeout = 500;
