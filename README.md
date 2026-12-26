@@ -16,14 +16,14 @@ with sway, while adding modern eye-candy features.
 
 swayng is built on top of [SwayFX], which is sway 1.12 rendered through [SceneFX]
 (the wlroots scene API with blur, shadows and rounded corners) on stock
-wlroots 0.20. Earlier versions carried a patched wlroots with features borrowed
-from [Scroll]; that fork is gone.
+wlroots 0.20.
 
 ### Features from SwayFX
 
 All are off by default; see `man 5 swayng`.
 
-* Rounded corners: `corner_radius <px>`, `smart_corner_radius`
+* Rounded corners: `corner_radius <px>`, `smart_corner_radius`. The title bar
+  padding grows to fit the radius.
 * Dim unfocused windows: `default_dim_inactive`, `dim_inactive_colors.*`
 * Blur: `blur`, `blur_passes`, `blur_radius`, …
 * Shadows: `shadows`, `shadow_blur_radius`, `shadow_color`, …
@@ -33,6 +33,28 @@ All are off by default; see `man 5 swayng`.
 
 ### swayng features
 
+See `man 5 swayng` for every option.
+
+* **Scroll layouts**: `layout scrollh` and `layout scrollv` place windows in a
+  row or a column that can be longer than the screen. Each window keeps its own
+  length, and the container scrolls to keep the focused one in view.
+  * `scroll next|prev|up|down|left|right` scrolls without changing the focus,
+    `scroll snap` lines windows up with the edge, and `scroll preset next|prev`
+    cycles the window through the lengths in `scroll_presets`.
+  * A bar shows the icon of each window; click one to focus it, or use the wheel
+    to scroll (`scroll_bar`).
+  * Beside other windows a scroll gets an outline: `scroll_border`,
+    `scroll_gaps`, `scroll_background`.
+* **Overview**: `overview toggle [all|current|workspace]` shows the windows of
+  all outputs, the focused output or the focused workspace as scaled cards. Pick
+  one with the keyboard or the mouse, or drag it to another workspace.
+* **Automatic splits**: with `auto_split on` a new window splits the focused one
+  along its longer side, which mimics the dwindle layout of other compositors.
+  `auto_split_keep <percent>` sets the share the focused window keeps.
+* **Directional resize**: `resize move left|right|up|down` pushes a border the
+  way the key points.
+* **IPC buffer limit**: `ipc_buffer_limit <MiB>` lets slow bars and scripts fall
+  further behind before they are disconnected.
 * **Outermost-tile rounding**: only the outer corners of a tile round. Tabbed and
   stacked title bars, nested containers and window junctions stay square.
 * **Title bar icons**: application icon left of the title. Enabled by default;
@@ -40,17 +62,6 @@ All are off by default; see `man 5 swayng`.
 * **Application (fake) fullscreen**: `fullscreen application toggle` tells the
   client it is fullscreen while the window stays tiled. Plain `fullscreen toggle`
   no longer forces client fullscreen.
-
-### Migrating from the patched-wlroots swayng
-
-| Old | New |
-|-----|-----|
-| `default_decoration border_radius 12` | `corner_radius 12` |
-| `default_decoration dim true dim_color #00000025` | `default_dim_inactive 1.0` and `dim_inactive_colors.unfocused #00000025` |
-| `decoration dim ...` (per window) | `for_window [...] dim_inactive <0.0-1.0>` |
-| `titlebar_border_radius` | follows `corner_radius` |
-
-`corner_radius` raises the title bar padding to at least the radius.
 
 ## AI coding in the year 2026
 
@@ -69,11 +80,11 @@ you did not bother to spend your own time and tokens to understand.
 
 Dependencies: meson, wayland, wayland-protocols, pcre2, json-c, pango, cairo,
 xcb-ewmh, gdk-pixbuf2 (optional), scdoc (optional). wlroots 0.20 and SceneFX are
-fetched as meson subprojects (`subprojects/*.wrap`) when not installed.
+built from meson subprojects (`subprojects/*.wrap`) and installed with swayng.
 
     meson setup build/
     ninja -C build/
-    sudo ninja -C build/ install
+    sudo meson install -C build/ --no-rebuild
 
 ### Following upstream
 
@@ -96,4 +107,3 @@ Run `swayng` from a TTY or from a display manager.
 [Wayland]: https://wayland.freedesktop.org/
 [SwayFX]: https://github.com/wlrfx/swayfx
 [SceneFX]: https://github.com/wlrfx/scenefx
-[Scroll]: https://github.com/dawsers/scroll
