@@ -492,8 +492,10 @@ void container_arrange_title_bar(struct sway_container *con) {
 	wlr_scene_rect_set_size(con->title_bar.border, width,
 		MAX(0, height - con->title_cut_top - con->title_cut_bottom));
 	wlr_scene_rect_set_corner_radii(con->title_bar.border, fx_corner_radii_extend(corners, thickness));
+	// Two smoothed edges in one place let what is behind them through, so the
+	// border goes on below the corners of the background.
 	wlr_scene_rect_set_clipped_region(con->title_bar.border, (struct clipped_region) {
-		.corners = corners,
+		.corners = fx_corner_radii_extend(corners, 2),
 		.area = {
 			.x = thickness,
 			.y = thickness - con->title_cut_top,
