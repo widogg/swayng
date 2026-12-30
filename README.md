@@ -24,6 +24,9 @@ All are off by default; see `man 5 swayng`.
 
 * Rounded corners: `corner_radius <px>`, `smart_corner_radius`. The title bar
   padding grows to fit the radius.
+
+  ![Three windows whose corner radius changes from 12 to 0, 40 and back](assets/demo/corners.webp)
+
 * Dim unfocused windows: `default_dim_inactive`, `dim_inactive_colors.*`
 * Blur: `blur`, `blur_passes`, `blur_radius`, …
 * Shadows: `shadows`, `shadow_blur_radius`, `shadow_color`, …
@@ -45,6 +48,9 @@ See `man 5 swayng` for every option.
     to scroll (`scroll_bar`).
   * Beside other windows a scroll gets an outline: `scroll_border`,
     `scroll_gaps`, `scroll_background`.
+
+  ![A horizontal scroll of consoles and a browser, with gaps and without](assets/demo/scroll.webp)
+
 * **Master layout**: `layout master` gives one window the left part of the
   workspace and places the others beside it, drawn smaller, in a common outline.
   * `master promote` swaps the focused slave with the master.
@@ -54,12 +60,27 @@ See `man 5 swayng` for every option.
   * `master_new_window` and `slave_new_window` set where new windows go.
   * `master_border`, `master_outer_border`, `master_outer_gaps` and
     `master_background` set its borders and the space inside the outline.
+
+  ![A master with its slaves in rows with gaps, then in tabs without](assets/demo/master.webp)
+
 * **Overview**: `overview toggle [all|current|workspace]` shows the windows of
   all outputs, the focused output or the focused workspace as scaled cards. Pick
   one with the keyboard or the mouse, or drag it to another workspace.
+
+  ![The overview of one workspace, then of all of them](assets/demo/overview.webp)
+
 * **Automatic splits**: with `auto_split on` a new window splits the focused one
   along its longer side, which mimics the dwindle layout of other compositors.
   `auto_split_keep <percent>` sets the share the focused window keeps.
+
+  ![Six windows that split the focused one in turn, then three close](assets/demo/dwindle.webp)
+
+* **Application (fake) fullscreen**: `fullscreen application toggle` tells the
+  client it is fullscreen while the window stays tiled. Plain `fullscreen toggle`
+  no longer forces client fullscreen.
+
+  ![A video covers the screen, then only its tile, then the browser window covers the screen](assets/demo/fullscreen.webp)
+
 * **Directional resize**: `resize move left|right|up|down` pushes a border the
   way the key points.
 * **IPC buffer limit**: `ipc_buffer_limit <MiB>` lets slow bars and scripts fall
@@ -68,9 +89,6 @@ See `man 5 swayng` for every option.
   stacked title bars, nested containers and window junctions stay square.
 * **Title bar icons**: application icon left of the title. Enabled by default;
   disable with `title_window_icon off`.
-* **Application (fake) fullscreen**: `fullscreen application toggle` tells the
-  client it is fullscreen while the window stays tiled. Plain `fullscreen toggle`
-  no longer forces client fullscreen.
 
 ## AI coding in the year 2026
 
