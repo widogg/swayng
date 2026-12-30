@@ -25,6 +25,14 @@ struct seatop_down_event {
 	struct wl_list point_events;   // seatop_touch_point_event::link
 };
 
+// Moves a point of a surface by a distance in layout coordinates.
+static void move_surface_point(struct wlr_surface *surface,
+		double *sx, double *sy, double dx, double dy) {
+	double scale = view_surface_scale(surface);
+	*sx += dx / scale;
+	*sy += dy / scale;
+}
+
 static void handle_touch_motion(struct sway_seat *seat,
 		struct wlr_touch_motion_event *event, double lx, double ly) {
 	struct seatop_down_event *e = seat->seatop_data;
@@ -41,10 +49,10 @@ static void handle_touch_motion(struct sway_seat *seat,
 		return; // Probably not a point_event from this seatop_down
 	}
 
-	double moved_x = lx - point_event->ref_lx;
-	double moved_y = ly - point_event->ref_ly;
-	double sx = point_event->ref_con_lx + moved_x;
-	double sy = point_event->ref_con_ly + moved_y;
+	double sx = point_event->ref_con_lx;
+	double sy = point_event->ref_con_ly;
+	move_surface_point(e->surface, &sx, &sy,
+		lx - point_event->ref_lx, ly - point_event->ref_ly);
 
 	wlr_seat_touch_notify_motion(seat->wlr_seat, event->time_msec,
 		event->touch_id, sx, sy);
@@ -158,10 +166,11 @@ static void handle_button(struct sway_seat *seat, uint32_t time_msec,
 static void handle_pointer_motion(struct sway_seat *seat, uint32_t time_msec) {
 	struct seatop_down_event *e = seat->seatop_data;
 	if (seat_is_input_allowed(seat, e->surface)) {
-		double moved_x = seat->cursor->cursor->x - e->ref_lx;
-		double moved_y = seat->cursor->cursor->y - e->ref_ly;
-		double sx = e->ref_con_lx + moved_x;
-		double sy = e->ref_con_ly + moved_y;
+		double sx = e->ref_con_lx;
+		double sy = e->ref_con_ly;
+		move_surface_point(e->surface, &sx, &sy,
+			seat->cursor->cursor->x - e->ref_lx,
+			seat->cursor->cursor->y - e->ref_ly);
 		wlr_seat_pointer_notify_motion(seat->wlr_seat, time_msec, sx, sy);
 	}
 }
@@ -179,10 +188,11 @@ static void handle_tablet_tool_motion(struct sway_seat *seat,
 		struct sway_tablet_tool *tool, uint32_t time_msec) {
 	struct seatop_down_event *e = seat->seatop_data;
 	if (seat_is_input_allowed(seat, e->surface)) {
-		double moved_x = seat->cursor->cursor->x - e->ref_lx;
-		double moved_y = seat->cursor->cursor->y - e->ref_ly;
-		double sx = e->ref_con_lx + moved_x;
-		double sy = e->ref_con_ly + moved_y;
+		double sx = e->ref_con_lx;
+		double sy = e->ref_con_ly;
+		move_surface_point(e->surface, &sx, &sy,
+			seat->cursor->cursor->x - e->ref_lx,
+			seat->cursor->cursor->y - e->ref_ly);
 		wlr_tablet_v2_tablet_tool_notify_motion(tool->tablet_v2_tool, sx, sy);
 	}
 }

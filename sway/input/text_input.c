@@ -135,6 +135,7 @@ static void constrain_popup(struct sway_input_popup *popup) {
 	wlr_scene_node_coords(&popup->desc.relative->parent->node, &parent.x, &parent.y);
 
 	struct wlr_box geo = {0};
+	double scale = 1;
 	struct wlr_output *output;
 
 	if (popup->desc.view) {
@@ -143,9 +144,12 @@ static void constrain_popup(struct sway_input_popup *popup) {
 			view->container->pending.content_x + view->geometry.x,
 			view->container->pending.content_y + view->geometry.y);
 
-		parent.width = view->geometry.width;
-		parent.height = view->geometry.height;
+		scale = view->container->current.content_scale;
 		geo = view->geometry;
+		geo = scale_box((struct wlr_fbox){geo.x, geo.y, geo.width, geo.height},
+			scale, 0, 0);
+		parent.width = geo.width;
+		parent.height = geo.height;
 	} else {
 		output = popup->fixed_output;
 	}
@@ -158,6 +162,8 @@ static void constrain_popup(struct sway_input_popup *popup) {
 	struct wlr_box cursor_area;
 	if (cursor_rect) {
 		cursor_area = text_input->input->current.cursor_rectangle;
+		cursor_area = scale_box((struct wlr_fbox){cursor_area.x, cursor_area.y,
+			cursor_area.width, cursor_area.height}, scale, 0, 0);
 	} else {
 		cursor_area = (struct wlr_box) {
 			.width = parent.width,

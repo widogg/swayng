@@ -17,6 +17,7 @@
 #include "sway/output.h"
 #include "sway/server.h"
 #include "sway/tree/arrange.h"
+#include "sway/tree/master.h"
 #include "sway/tree/view.h"
 #include "sway/tree/workspace.h"
 #include "sway/xdg_decoration.h"
@@ -112,6 +113,8 @@ struct sway_container *container_create(struct sway_view *view) {
 	}
 
 	c->pending.layout = L_NONE;
+	c->pending.content_scale = c->current.content_scale = 1;
+	c->master_applied_border = -1;
 	c->view = view;
 	c->alpha = 1.0f;
 	c->marks = create_list();
@@ -297,7 +300,8 @@ void container_update(struct sway_container *con) {
 	}
 	if (con->scroll.background) {
 		scene_rect_set_color(con->scroll.background,
-			config->scroll_background, alpha);
+			con->current.master && config->master_background_set ?
+				config->master_background : config->scroll_background, alpha);
 	}
 
 	if (con->title_bar.title_text) {
@@ -1694,7 +1698,7 @@ struct sway_container *container_split(struct sway_container *child,
 	if ((layout == L_HORIZ || layout == L_VERT) &&
 			(child->pending.parent || child->pending.workspace)) {
 		list_t *siblings = container_get_siblings(child);
-		if (siblings->length == 1) {
+		if (siblings->length == 1 && !master_around(child)) {
 			enum sway_container_layout current = container_parent_layout(child);
 			if (container_is_floating(child)) {
 				current = L_NONE;
@@ -1853,6 +1857,9 @@ static bool is_parallel(enum sway_container_layout first,
 static bool container_is_squashable(struct sway_container *con,
 		struct sway_container *child) {
 	enum sway_container_layout gp_layout = container_parent_layout(con);
+	if (con->pending.master || child->pending.master || master_is_slaves(con)) {
+		return false;
+	}
 	return (con->pending.layout == L_HORIZ || con->pending.layout == L_VERT) &&
 		(child->pending.layout == L_HORIZ || child->pending.layout == L_VERT) &&
 		!is_parallel(con->pending.layout, child->pending.layout) &&
@@ -1877,7 +1884,12 @@ int container_squash(struct sway_container *con) {
 	struct sway_container *child = con->pending.children->items[0];
 	int idx = container_sibling_index(con);
 	int change = 0;
-	if (container_is_squashable(con, child)) {
+	if (child->pending.master && !con->pending.fullscreen_mode &&
+			(con->pending.layout == L_HORIZ || con->pending.layout == L_VERT)) {
+		// a master layout keeps its own container but needs no other around it
+		container_replace(con, child);
+		container_begin_destroy(con);
+	} else if (container_is_squashable(con, child)) {
 		// con and child are a redundant H/V pair. Destroy them.
 		while (child->pending.children->length) {
 			struct sway_container *current = child->pending.children->items[0];

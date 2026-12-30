@@ -45,6 +45,15 @@ See `man 5 swayng` for every option.
     to scroll (`scroll_bar`).
   * Beside other windows a scroll gets an outline: `scroll_border`,
     `scroll_gaps`, `scroll_background`.
+* **Master layout**: `layout master` gives one window the left part of the
+  workspace and places the others beside it, drawn smaller, in a common outline.
+  * `master promote` swaps the focused slave with the master.
+  * The slaves can be rows, tabs or a scroll (`slave_layout`), at 80% of their
+    size (`slave_scale`), except X11 windows (`slave_scale_x11`).
+    `master_width` sets the share of the master.
+  * `master_new_window` and `slave_new_window` set where new windows go.
+  * `master_border`, `master_outer_border`, `master_outer_gaps` and
+    `master_background` set its borders and the space inside the outline.
 * **Overview**: `overview toggle [all|current|workspace]` shows the windows of
   all outputs, the focused output or the focused workspace as scaled cards. Pick
   one with the keyboard or the mouse, or drag it to another workspace.

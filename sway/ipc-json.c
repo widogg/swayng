@@ -808,6 +808,7 @@ static void ipc_json_describe_container(struct sway_container *c, json_object *o
 
 	json_object_object_add(object, "layout",
 			json_object_new_string(
+				c->pending.master ? "master" :
 				ipc_json_layout_description(c->pending.layout)));
 
 	json_object_object_add(object, "orientation",

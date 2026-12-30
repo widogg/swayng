@@ -72,6 +72,7 @@ struct sway_view {
 	struct wlr_scene_tree *content_tree;
 	struct wlr_scene_tree *saved_surface_tree;
 	struct wlr_scene_buffer *output_handler;
+	bool surfaces_scaled; // by the content scale, on the last frame
 
 	struct wl_listener outputs_update;
 
@@ -328,6 +329,36 @@ void view_map(struct sway_view *view, struct wlr_surface *wlr_surface,
 void view_unmap(struct sway_view *view);
 
 void view_update_size(struct sway_view *view);
+/**
+ * Clips the surfaces of a view to a part of its content, in the size it has on
+ * screen.
+ */
+void view_clip_content(struct sway_view *view, const struct wlr_box *box);
+
+void surface_send_preferred_scale(struct wlr_surface *surface, float scale);
+
+/**
+ * Returns the buffer scale that maps the pending size of the client to pixels,
+ * or 0 when the view is on no output.
+ */
+float view_preferred_scale(struct sway_view *view);
+
+/**
+ * Tells the client its preferred scale.
+ */
+void view_send_preferred_scale(struct sway_view *view);
+
+/**
+ * Returns the scale on screen of a surface: its view's content scale, or 1.
+ */
+double view_surface_scale(struct wlr_surface *surface);
+
+/**
+ * Converts a point between layout coordinates and those of the main surface.
+ */
+void view_layout_to_surface(struct sway_view *view, double *x, double *y);
+void view_surface_to_layout(struct sway_view *view, double *x, double *y);
+
 void view_center_and_clip_surface(struct sway_view *view);
 
 struct sway_view *view_from_wlr_xdg_surface(

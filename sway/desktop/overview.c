@@ -79,12 +79,12 @@ bool overview_active(void) {
 
 static struct wlr_box map_box(struct overview_map *m,
 		double x, double y, double width, double height) {
-	// rounding the far edges keeps adjacent windows adjacent
-	int x1 = round(m->x + (x - m->ox) * m->scale);
-	int y1 = round(m->y + (y - m->oy) * m->scale);
-	int x2 = round(m->x + (x + width - m->ox) * m->scale);
-	int y2 = round(m->y + (y + height - m->oy) * m->scale);
-	return (struct wlr_box){x1, y1, MAX(1, x2 - x1), MAX(1, y2 - y1)};
+	struct wlr_box box = scale_box(
+		(struct wlr_fbox){x - m->ox, y - m->oy, width, height},
+		m->scale, m->x, m->y);
+	box.width = MAX(1, box.width);
+	box.height = MAX(1, box.height);
+	return box;
 }
 
 static void box_add(struct wlr_box *box, struct wlr_box other) {

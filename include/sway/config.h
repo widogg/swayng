@@ -454,6 +454,12 @@ enum edge_border_types {
 	E_BOTH, /**< hide vertical and horizontal edge borders */
 };
 
+enum slave_new_window {
+	SLAVE_NEW_AFTER, // the active slave
+	SLAVE_NEW_END,
+	SLAVE_NEW_BEGINNING,
+};
+
 enum edge_border_smart_types {
 	ESMART_OFF,
 	ESMART_ON, /**< hide edges if precisely one window is present in workspace */
@@ -623,6 +629,19 @@ struct sway_config {
 	bool scroll_bar_auto; // hides the bar while every child fits
 	bool scroll_bar_left; // for scrollv, else right
 	bool scroll_bar_top; // for scrollh, else bottom
+
+	// master layout
+	double master_width; // fraction the master starts with
+	bool master_background_set; // otherwise scroll_background applies
+	float master_background[4];
+	int master_border; // of its windows, -1 for their own
+	int master_outer_border; // outline, -1 for the default border thickness
+	int master_outer_gaps; // like scroll_gaps
+	bool new_window_is_master; // when the focus is on the master
+	enum sway_container_layout slave_layout;
+	enum slave_new_window slave_new_window;
+	double slave_scale; // of the content of the slaves
+	bool slave_scale_x11; // also when they are X11 windows
 
 	// border colors
 	struct {

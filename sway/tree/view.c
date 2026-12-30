@@ -31,6 +31,7 @@
 #include "sway/server.h"
 #include "sway/sway_text_node.h"
 #include "sway/tree/arrange.h"
+#include "sway/tree/master.h"
 #include "sway/tree/container.h"
 #include "sway/tree/view.h"
 #include "sway/view_icon.h"
@@ -347,6 +348,24 @@ static bool gaps_to_edge(struct sway_view *view) {
 	return gaps.top > 0 || gaps.right > 0 || gaps.bottom > 0 || gaps.left > 0;
 }
 
+// Swaps the border thickness of the window for master_border while it is in a
+// master layout.
+static void apply_master_border(struct sway_container *con) {
+	int *thickness = &con->pending.border_thickness;
+	int *applied = &con->master_applied_border;
+	if (config->master_border >= 0 && master_around(con)) {
+		if (*applied < 0 || *thickness != *applied) {
+			con->master_saved_border = *thickness;
+		}
+		*thickness = *applied = config->master_border;
+	} else if (*applied >= 0) {
+		if (*thickness == *applied) {
+			*thickness = con->master_saved_border;
+		}
+		*applied = -1;
+	}
+}
+
 void view_autoconfigure(struct sway_view *view) {
 	struct sway_container *con = view->container;
 	struct sway_workspace *ws = con->pending.workspace;
@@ -357,6 +376,7 @@ void view_autoconfigure(struct sway_view *view) {
 	}
 	struct sway_output *output = ws ? ws->output : NULL;
 
+	con->pending.content_scale = 1;
 	if (output && con->pending.fullscreen_mode == FULLSCREEN_WORKSPACE) {
 		con->pending.content_x = output->lx;
 		con->pending.content_y = output->ly;
@@ -370,6 +390,9 @@ void view_autoconfigure(struct sway_view *view) {
 		con->pending.content_height = root->height;
 		return;
 	}
+
+	con->pending.content_scale = master_content_scale(con);
+	apply_master_border(con);
 
 	con->pending.border_top = con->pending.border_bottom = true;
 	con->pending.border_left = con->pending.border_right = true;
@@ -898,9 +921,7 @@ void view_map(struct sway_view *view, struct wlr_surface *wlr_surface,
 	if (ws && ws->output) {
 		// Once the output is determined, we can notify the client early about
 		// scale to reduce startup jitter.
-		float scale = ws->output->wlr_output->scale;
-		wlr_fractional_scale_v1_notify_scale(wlr_surface, scale);
-		wlr_surface_set_preferred_buffer_scale(wlr_surface, ceil(scale));
+		surface_send_preferred_scale(wlr_surface, ws->output->wlr_output->scale);
 	}
 
 	struct sway_seat *seat = input_manager_current_seat();
@@ -962,7 +983,11 @@ void view_map(struct sway_view *view, struct wlr_surface *wlr_surface,
 		if (target_sibling->pending.height > target_sibling->pending.width) {
 			along = L_VERT;
 		}
-		container_add_sibling(target_sibling, container, 1);
+		if (master_around(target_sibling)) {
+			master_insert(target_sibling, container);
+		} else {
+			container_add_sibling(target_sibling, container, 1);
+		}
 	} else if (ws) {
 		container = workspace_add_tiling(ws, container);
 	}
@@ -1011,7 +1036,8 @@ void view_map(struct sway_view *view, struct wlr_surface *wlr_surface,
 
 	// Wait for the criteria: a window that they float or move away must not
 	// leave a split behind.
-	if (config->auto_split && target_sibling) {
+	if (config->auto_split && target_sibling &&
+			!master_around(view->container)) {
 		auto_split(target_sibling, view->container, along);
 	}
 
@@ -1103,6 +1129,59 @@ void view_update_size(struct sway_view *view) {
 	container_set_geometry_from_content(con);
 }
 
+void view_clip_content(struct sway_view *view, const struct wlr_box *box) {
+	double scale = view->container->current.content_scale;
+	struct wlr_box clip = {
+		.x = view->geometry.x + round(box->x / scale),
+		.y = view->geometry.y + round(box->y / scale),
+		.width = round(box->width / scale),
+		.height = round(box->height / scale),
+	};
+	wlr_scene_subsurface_tree_set_clip(&view->content_tree->node, &clip);
+}
+
+void surface_send_preferred_scale(struct wlr_surface *surface, float scale) {
+	wlr_fractional_scale_v1_notify_scale(surface, scale);
+	wlr_surface_set_preferred_buffer_scale(surface, ceil(scale));
+}
+
+static void send_preferred_scale(struct wlr_surface *surface,
+		int sx, int sy, void *data) {
+	surface_send_preferred_scale(surface, *(float *)data);
+}
+
+float view_preferred_scale(struct sway_view *view) {
+	struct sway_container_state *state = &view->container->pending;
+	if (!state->workspace || !state->workspace->output) {
+		return 0;
+	}
+	return state->workspace->output->wlr_output->scale * state->content_scale;
+}
+
+void view_send_preferred_scale(struct sway_view *view) {
+	float scale = view_preferred_scale(view);
+	if (view->surface && scale) {
+		wlr_surface_for_each_surface(view->surface, send_preferred_scale, &scale);
+	}
+}
+
+double view_surface_scale(struct wlr_surface *surface) {
+	struct sway_view *view = view_from_wlr_surface(surface);
+	return view && view->container ? view->container->current.content_scale : 1;
+}
+
+void view_layout_to_surface(struct sway_view *view, double *x, double *y) {
+	struct sway_container_state *state = &view->container->pending;
+	*x = (*x - state->content_x) / state->content_scale + view->geometry.x;
+	*y = (*y - state->content_y) / state->content_scale + view->geometry.y;
+}
+
+void view_surface_to_layout(struct sway_view *view, double *x, double *y) {
+	struct sway_container_state *state = &view->container->pending;
+	*x = (*x - view->geometry.x) * state->content_scale + state->content_x;
+	*y = (*y - view->geometry.y) * state->content_scale + state->content_y;
+}
+
 void view_center_and_clip_surface(struct sway_view *view) {
 	struct sway_container *con = view->container;
 
@@ -1125,23 +1204,17 @@ void view_center_and_clip_surface(struct sway_view *view) {
 
 	// only make sure to clip the content if there is content to clip
 	if (!wl_list_empty(&con->view->content_tree->children)) {
-		struct wlr_box clip = {0};
 		if (!wlr_box_empty(&con->scroll_cut)) {
-			clip = (struct wlr_box){
-				.x = con->view->geometry.x + con->scroll_cut.x,
-				.y = con->view->geometry.y + con->scroll_cut.y,
-				.width = con->scroll_cut.width,
-				.height = con->scroll_cut.height,
-			};
+			view_clip_content(view, &con->scroll_cut);
 		} else if (clip_to_geometry) {
-			clip = (struct wlr_box){
-				.x = con->view->geometry.x,
-				.y = con->view->geometry.y,
+			view_clip_content(view, &(struct wlr_box){
 				.width = con->current.content_width,
 				.height = con->current.content_height,
-			};
+			});
+		} else {
+			wlr_scene_subsurface_tree_set_clip(&view->content_tree->node,
+				&(struct wlr_box){0});
 		}
-		wlr_scene_subsurface_tree_set_clip(&con->view->content_tree->node, &clip);
 	}
 }
 

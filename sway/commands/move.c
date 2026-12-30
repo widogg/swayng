@@ -14,6 +14,7 @@
 #include "sway/server.h"
 #include "sway/tree/arrange.h"
 #include "sway/tree/container.h"
+#include "sway/tree/master.h"
 #include "sway/tree/root.h"
 #include "sway/tree/workspace.h"
 #include "stringop.h"
@@ -228,7 +229,8 @@ static void container_move_to_workspace(struct sway_container *container,
 		// A fullscreen split stays whole: unwrapping destroys it, and then
 		// cmd_move_in_direction() has no workspace left to arrange.
 		if (workspace_is_empty(workspace) && container->pending.children &&
-				container->pending.fullscreen_mode != FULLSCREEN_WORKSPACE) {
+				container->pending.fullscreen_mode != FULLSCREEN_WORKSPACE &&
+				!container->pending.master) {
 			workspace_unwrap_children(workspace, container);
 			container_reap_empty(container);
 		} else {
@@ -364,6 +366,27 @@ static bool container_move_in_direction(struct sway_container *container,
 		desired = index + offs;
 		target = desired == -1 || desired == siblings->length ?
 				NULL : siblings->items[desired];
+
+		if (current->pending.parent && current->pending.parent->pending.master) {
+			if (!container->pending.workspace || (target &&
+					current == container && master_is_slaves(container))) {
+				// hidden in the scratchpad, or the slaves as a whole
+				return false;
+			} else if (target) {
+				// The master and the active slave trade places
+				struct sway_container *other = target;
+				if (master_is_slaves(target)) {
+					other = seat_get_active_tiling_child(
+						config->handler_context.seat,
+						&target->node)->sway_container;
+				}
+				container_swap(container, other);
+				return true;
+			}
+			// Container leaves the master layout
+			current = current->pending.parent;
+			continue;
+		}
 
 		// If the move is simple we can complete it here early
 		if (current == container) {
@@ -685,7 +708,8 @@ static void unwrap_lone_window(struct sway_container *con) {
 			parent->pending.children->length == 1 &&
 			(parent->pending.layout == L_HORIZ ||
 				parent->pending.layout == L_VERT) &&
-			!parent->pending.fullscreen_mode && !container_is_floating(parent)) {
+			!parent->pending.fullscreen_mode && !container_is_floating(parent) &&
+			!parent->pending.master && !master_is_slaves(parent)) {
 		container_replace(parent, con);
 		container_begin_destroy(parent);
 	}

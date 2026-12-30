@@ -3,6 +3,7 @@
 #include "sway/commands.h"
 #include "sway/tree/arrange.h"
 #include "sway/tree/container.h"
+#include "sway/tree/master.h"
 #include "sway/tree/view.h"
 #include "sway/tree/workspace.h"
 #include "sway/input/input-manager.h"
@@ -17,6 +18,10 @@ static struct cmd_results *do_split(int layout) {
 				con->pending.fullscreen_mode != FULLSCREEN_GLOBAL) {
 			return cmd_results_new(CMD_FAILURE,
 					"Cannot split a hidden scratchpad container");
+		}
+		if (master_around(con)) {
+			return cmd_results_new(CMD_FAILURE,
+					"Cannot split a window of a master layout");
 		}
 		container_split(con, layout);
 	} else {

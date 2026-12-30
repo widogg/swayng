@@ -16,8 +16,9 @@
 #include "sway/output.h"
 #include "sway/server.h"
 #include "sway/tree/container.h"
-#include "sway/tree/scroll.h"
+#include "sway/tree/master.h"
 #include "sway/tree/node.h"
+#include "sway/tree/scroll.h"
 #include "sway/tree/view.h"
 #include "sway/tree/workspace.h"
 #include "list.h"
@@ -506,6 +507,9 @@ static int container_edge_radius(struct sway_container *con,
 		bool right, bool bottom) {
 	int inset = 0;
 	while (!con->view && con->current.children->length) {
+		if (con->current.master) {
+			inset += con->current.scroll_inset;
+		}
 		list_t *children = con->current.children;
 		struct sway_container *last = children->items[children->length - 1];
 		struct sway_container *next = children->items[0];
@@ -576,13 +580,16 @@ static void disable_scroll_background(struct sway_scroll *scroll) {
 }
 
 // Fills a scroll, and outlines it when it sits beside other windows, its scroll
-// bar included. Like a window border, the outline frames the part that shows and
-// leaves the top to a title bar its parent draws.
+// bar included. A master layout with slaves gets the same, and fills the scroll
+// in it. Like a window border, the outline frames the part that shows and leaves
+// the top to a title bar its parent draws.
 static void arrange_scroll_border(struct sway_container *con,
 		int width, int height, bool title_bar) {
 	struct sway_scroll *scroll = &con->scroll;
-	bool filled = layout_is_scroll(con->current.layout) &&
-		con->current.children->length;
+	bool filled = con->current.children->length && (con->current.master ?
+		con->current.children->length > 1 :
+		layout_is_scroll(con->current.layout) &&
+		(!con->current.slaves || con->current.fullscreen_mode));
 	bool outlined = filled && con->current.scroll_outlined;
 	if (outlined && !scroll->border) {
 		scroll->border = wlr_scene_rect_create(
@@ -623,7 +630,7 @@ static void arrange_scroll_border(struct sway_container *con,
 		return;
 	}
 
-	int border = config->scroll_border;
+	int border = con->current.master ? master_outline() : config->scroll_border;
 	int top = title_bar ? border : 0;
 	int overlap = con->current.scroll_inset == border ? 2 : 0;
 	wlr_scene_node_lower_to_bottom(&scroll->border->node);
@@ -665,9 +672,15 @@ static void arrange_scroll_children(enum sway_container_layout layout,
 			last->current.x + last->current.width - first->current.x :
 			last->current.y + last->current.height - first->current.y;
 	}
-	int outline = parent->type == N_CONTAINER &&
-		parent->sway_container->current.scroll_outlined ?
-		MAX(0, config->scroll_border - inset) : 0;
+	int outline = 0;
+	if (parent->type == N_CONTAINER) {
+		struct sway_container_state *state = &parent->sway_container->current;
+		if (state->slaves && state->parent) {
+			outline = master_covered_outline(&state->parent->current);
+		} else if (state->scroll_outlined) {
+			outline = MAX(0, config->scroll_border - inset);
+		}
+	}
 	scroll->viewport = scroll_viewport(layout,
 		&(struct wlr_box){inset, inset, width - 2 * inset, height - 2 * inset},
 		content_length, outline, &bar);
@@ -710,7 +723,7 @@ static void arrange_scroll_children(enum sway_container_layout layout,
 // to the child sitting in it so only the outermost tile rounds.
 static void arrange_children(enum sway_container_layout layout, list_t *children,
 		struct sway_container *active, struct wlr_scene_tree *content,
-		int width, int height, int gaps, struct fx_corner_radii corners) {
+		int width, int height, int inset, int gaps, struct fx_corner_radii corners) {
 	int title_bar_height = container_titlebar_height();
 	int last = children->length - 1;
 
@@ -812,7 +825,7 @@ static void arrange_children(enum sway_container_layout layout, list_t *children
 			}
 		}
 	} else if (layout == L_HORIZ) {
-		int off = 0;
+		int off = inset;
 		for (int i = 0; i < children->length; i++) {
 			struct sway_container *child = children->items[i];
 			int cwidth = child->current.width;
@@ -826,12 +839,23 @@ static void arrange_children(enum sway_container_layout layout, list_t *children
 			wlr_scene_node_set_enabled(&child->shadow->node,
 					container_has_shadow(child) && child->view);
 			wlr_scene_node_reparent(&child->scene_tree->node, content);
-			if (cwidth > 0 && height > 0) {
-				arrange_container(child, cwidth, height, off, 0, true, gaps);
+			if (child->current.slaves && i > 0) {
+				// over the border of the master, which they share
+				struct sway_container *first = children->items[0];
+				off = inset + round(child->current.x - first->current.x);
+			}
+			if (cwidth > 0 && height > 2 * inset) {
+				arrange_container(child, cwidth, height - 2 * inset, off, inset,
+					true, gaps);
 				off += cwidth + gaps;
 			} else {
 				disable_container(child);
 			}
+		}
+		if (active && active->current.parent &&
+				active->current.parent->current.master) {
+			// the shared border takes the color of the focused side
+			wlr_scene_node_raise_to_top(&active->scene_tree->node);
 		}
 	} else {
 		sway_assert(false, "unreachable");
@@ -1039,13 +1063,12 @@ static void _arrange_container(struct sway_container *con,
 
 		// only make sure to clip the content if there is content to clip
 		if (!wl_list_empty(&con->view->content_tree->children)) {
-			struct wlr_box clip = (struct wlr_box){
-				.x = con->view->geometry.x + con->scroll_cut.x,
-				.y = con->view->geometry.y + con->scroll_cut.y,
+			view_clip_content(con->view, &(struct wlr_box){
+				.x = con->scroll_cut.x,
+				.y = con->scroll_cut.y,
 				.width = content_width,
 				.height = content_height,
-			};
-			wlr_scene_subsurface_tree_set_clip(&con->view->content_tree->node, &clip);
+			});
 		}
 		con->animation_state.current_content_width = content_width;
 		con->animation_state.current_content_height = content_height;
@@ -1092,6 +1115,9 @@ static void _arrange_container(struct sway_container *con,
 				container_has_shadow(con) &&
 				(con->current.layout == L_TABBED || con->current.layout == L_STACKED));
 
+		if (con->current.slaves && con->current.workspace) {
+			gaps = con->current.workspace->gaps_inner;
+		}
 		arrange_scroll_border(con, width, height, title_bar);
 		if (layout_is_scroll(con->current.layout)) {
 			bool outlined = con->current.scroll_outlined;
@@ -1101,10 +1127,13 @@ static void _arrange_container(struct sway_container *con,
 				outlined ? con->current.workspace->gaps_inner : gaps,
 				outlined ? corner_radii_all(1) : con->tile_corners);
 		} else {
+			bool master = con->current.master;
+			int inset = master ? con->current.scroll_inset : 0;
 			scroll_bar_disable(&con->scroll);
 			arrange_children(con->current.layout, con->current.children,
 				con->current.focused_inactive_child, con->content_tree,
-				width, height, gaps, con->tile_corners);
+				width, height, inset, master ? 0 : gaps,
+				inset ? corner_radii_all(1) : con->tile_corners);
 		}
 	}
 }
@@ -1174,8 +1203,12 @@ static int container_get_gaps(struct sway_container *con) {
 		} else {
 			layout = ws->current.layout;
 		}
-		if (layout == L_TABBED || layout == L_STACKED) {
+		if (layout == L_TABBED || layout == L_STACKED || (temp == con &&
+				temp->current.parent && temp->current.parent->current.master)) {
 			return 0;
+		}
+		if (temp->current.slaves) {
+			break;
 		}
 		temp = temp->pending.parent;
 	}
@@ -1289,7 +1322,7 @@ static void arrange_workspace_tiling(struct sway_workspace *ws,
 	disable_scroll_background(&ws->scroll);
 	arrange_children(ws->current.layout, ws->current.tiling,
 		ws->current.focused_inactive_child, ws->layers.tiling,
-		width, height, ws->gaps_inner, corner_radii_all(1));
+		width, height, 0, ws->gaps_inner, corner_radii_all(1));
 }
 
 static void disable_workspace(struct sway_workspace *ws) {
@@ -1630,11 +1663,10 @@ static bool should_configure(struct sway_node *node,
 		}
 	}
 #endif
-	if (cstate->content_width == istate->content_width &&
-			cstate->content_height == istate->content_height) {
-		return false;
-	}
-	return true;
+	int cwidth, cheight, iwidth, iheight;
+	container_client_size(cstate, &cwidth, &cheight);
+	container_client_size(istate, &iwidth, &iheight);
+	return cwidth != iwidth || cheight != iheight;
 }
 
 static void transaction_commit(struct sway_transaction *transaction) {
@@ -1648,11 +1680,15 @@ static void transaction_commit(struct sway_transaction *transaction) {
 		bool hidden = node_is_view(node) && !node->destroying &&
 			!view_is_visible(node->sway_container->view);
 		if (should_configure(node, instruction)) {
+			struct sway_container_state *state = &instruction->container_state;
+			int width, height;
+			container_client_size(state, &width, &height);
+			if (state->content_scale !=
+					node->sway_container->current.content_scale) {
+				view_send_preferred_scale(node->sway_container->view);
+			}
 			instruction->serial = view_configure(node->sway_container->view,
-					instruction->container_state.content_x,
-					instruction->container_state.content_y,
-					instruction->container_state.content_width,
-					instruction->container_state.content_height);
+					state->content_x, state->content_y, width, height);
 			if (!hidden) {
 				instruction->waiting = true;
 				++transaction->num_waiting;
@@ -1747,11 +1783,15 @@ bool transaction_notify_view_ready_by_geometry(struct sway_view *view,
 		double x, double y, int width, int height) {
 	struct sway_transaction_instruction *instruction =
 		view->container->node.instruction;
-	if (instruction != NULL &&
-			(int)instruction->container_state.content_x == (int)x &&
+	if (instruction == NULL) {
+		return false;
+	}
+	int client_width, client_height;
+	container_client_size(&instruction->container_state,
+		&client_width, &client_height);
+	if ((int)instruction->container_state.content_x == (int)x &&
 			(int)instruction->container_state.content_y == (int)y &&
-			instruction->container_state.content_width == width &&
-			instruction->container_state.content_height == height) {
+			client_width == width && client_height == height) {
 		set_instruction_ready(instruction);
 		return true;
 	}
@@ -1761,6 +1801,15 @@ bool transaction_notify_view_ready_by_geometry(struct sway_view *view,
 static void _transaction_commit_dirty(bool server_request) {
 	if (!server.dirty_nodes->length) {
 		return;
+	}
+
+	// The changes to the tree are complete here. Restoring a layout can add
+	// nodes to the list.
+	for (int i = 0; server_request && i < server.dirty_nodes->length; i++) {
+		struct sway_node *node = server.dirty_nodes->items[i];
+		if (node->type == N_CONTAINER && !node->destroying) {
+			master_normalize(node->sway_container);
+		}
 	}
 
 	if (!server.pending_transaction) {

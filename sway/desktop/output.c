@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <math.h>
 #include <stdlib.h>
 #include <strings.h>
 #include <time.h>
@@ -244,6 +245,159 @@ static bool could_container_overlap(struct sway_container *con) {
 		(con->current.workspace && con->current.workspace->animation_state.animation.initialized);
 }
 
+// Size of a surface node before the content scale.
+static void unscaled_size(struct wlr_scene_surface *surface,
+		int *width, int *height) {
+	struct wlr_box *clip = &surface->WLR_PRIVATE.clip;
+	*width = surface->surface->current.width;
+	*height = surface->surface->current.height;
+	if (!wlr_box_empty(clip)) {
+		*width = MIN(clip->width, *width - clip->x);
+		*height = MIN(clip->height, *height - clip->y);
+	}
+}
+
+// Like the function that wlroots sets, for a node drawn at another size.
+static bool scaled_point_accepts_input(struct wlr_scene_buffer *buffer,
+		double *sx, double *sy) {
+	struct wlr_scene_surface *surface = wlr_scene_surface_try_from_buffer(buffer);
+	int width, height;
+	unscaled_size(surface, &width, &height);
+	if (buffer->dst_width > 0 && buffer->dst_height > 0) {
+		*sx *= (double)width / buffer->dst_width;
+		*sy *= (double)height / buffer->dst_height;
+	}
+	*sx += surface->WLR_PRIVATE.clip.x;
+	*sy += surface->WLR_PRIVATE.clip.y;
+	return wlr_surface_point_accepts_input(surface->surface, *sx, *sy);
+}
+
+static wl_notify_func_t scene_surface_outputs_update;
+
+// Stands in for the handler of wlroots, which sends the scale of the output each
+// time the surface shows again. A transaction hides it for a moment, and clients
+// misplace the clicks they get while they change scale and back.
+static void handle_surface_outputs_update(struct wl_listener *listener, void *data) {
+	struct wlr_scene_surface *surface =
+		wl_container_of(listener, surface, WLR_PRIVATE.outputs_update);
+	struct wlr_scene_outputs_update_event *event = data;
+	struct wl_list *entered = &surface->surface->current_outputs;
+	bool same = view_surface_scale(surface->surface) != 1 &&
+		event->size == (size_t)wl_list_length(entered);
+	struct wlr_surface_output *output;
+	wl_list_for_each(output, entered, link) {
+		bool active = false;
+		for (size_t i = 0; i < event->size; i++) {
+			active |= event->active[i]->output == output->output;
+		}
+		same &= active;
+	}
+	if (!same) {
+		scene_surface_outputs_update(listener, data);
+		return;
+	}
+	wl_list_for_each(output, entered, link) {
+		output->WLR_PRIVATE.suspended = false;
+	}
+}
+
+struct scale_data {
+	struct sway_view *view;
+	struct wlr_scene_node *root;
+	float preferred_scale; // 0 to leave it to the scene
+};
+
+static void scale_surface(struct wlr_scene_buffer *buffer,
+		int lx, int ly, void *_data) {
+	struct scale_data *data = _data;
+	struct wlr_scene_surface *surface = wlr_scene_surface_try_from_buffer(buffer);
+	if (!surface) {
+		return;
+	}
+	struct sway_container *con = data->view->container;
+	double scale = con->current.content_scale;
+	struct wlr_box *clip = &surface->WLR_PRIVATE.clip;
+	// The trees around the node keep the unscaled position that wlroots gives
+	// them, so only the node itself moves.
+	int tree_x = lx - data->root->x - buffer->node.x;
+	int tree_y = ly - data->root->y - buffer->node.y;
+	int width, height;
+	unscaled_size(surface, &width, &height);
+	struct wlr_box box = scale_box((struct wlr_fbox){tree_x + clip->x,
+		tree_y + clip->y, width, height}, scale, 0, 0);
+	if (surface->surface == data->view->surface) {
+		// fills the content, also while an animation resizes it
+		box.width = con->animation_state.current_content_width;
+		box.height = con->animation_state.current_content_height;
+		if (scale != 1 && !wlr_box_empty(&con->scroll_cut)) {
+			box.x = con->scroll_cut.x;
+			box.y = con->scroll_cut.y;
+		}
+	}
+	// output_configure_scene() gives an unscaled main surface its size
+	if (scale != 1 || surface->surface != data->view->surface) {
+		wlr_scene_buffer_set_dest_size(buffer,
+			MAX(0, box.width), MAX(0, box.height));
+	}
+	wlr_scene_node_set_position(&buffer->node, box.x - tree_x, box.y - tree_y);
+	buffer->point_accepts_input = scaled_point_accepts_input;
+	struct wl_listener *outputs_update = &surface->WLR_PRIVATE.outputs_update;
+	if (outputs_update->notify != handle_surface_outputs_update) {
+		scene_surface_outputs_update = outputs_update->notify;
+		outputs_update->notify = handle_surface_outputs_update;
+	}
+	if (scale != 1) {
+		// The size changed after the filter was chosen. Nearest would drop pixels,
+		// and other ones each time the client commits.
+		buffer->filter_mode = WLR_SCALE_FILTER_BILINEAR;
+	}
+
+	// wlroots sends the scale of the output when the surface enters it
+	if (data->preferred_scale) {
+		surface_send_preferred_scale(surface->surface, data->preferred_scale);
+	}
+}
+
+// Applies the content scale of a view to the surfaces below a node.
+static void scale_surfaces(struct sway_view *view, struct wlr_scene_node *root) {
+	struct scale_data data = {.view = view, .root = root};
+	if (view->container->pending.content_scale != 1) {
+		data.preferred_scale = view_preferred_scale(view);
+	}
+	wlr_scene_node_for_each_buffer(root, scale_surface, &data);
+}
+
+// Applies the content scale if the node is that of a view or a popup.
+static void scale_node(struct wlr_scene_node *node) {
+	struct sway_view *view =
+		scene_descriptor_try_get(node, SWAY_SCENE_DESC_VIEW);
+	if (view && view->container) {
+		bool scaled = view->container->current.content_scale != 1;
+		if (scaled || view->surfaces_scaled) {
+			scale_surfaces(view, &view->content_tree->node);
+		}
+		view->surfaces_scaled = scaled;
+	}
+	struct sway_popup_desc *popup =
+		scene_descriptor_try_get(node, SWAY_SCENE_DESC_POPUP);
+	// input method popups are not part of the content
+	if (popup && popup->view && popup->view->container &&
+			popup->relative == &popup->view->content_tree->node) {
+		scale_surfaces(popup->view, node);
+	}
+}
+
+void scale_scene_contents(struct wlr_scene_node *node) {
+	if (!node->enabled || node->type != WLR_SCENE_NODE_TREE) {
+		return;
+	}
+	struct wlr_scene_node *child;
+	wl_list_for_each(child, &wlr_scene_tree_from_node(node)->children, link) {
+		scale_scene_contents(child);
+	}
+	scale_node(node);
+}
+
 void output_configure_scene(struct sway_output *output, struct wlr_scene_node *node,
 		bool has_titlebar, struct sway_container *closest_con) {
 	if (!node->enabled) {
@@ -269,6 +423,8 @@ void output_configure_scene(struct sway_output *output, struct wlr_scene_node *n
 		wl_list_for_each(child, &tree->children, link) {
 			output_configure_scene(output, child, has_titlebar, closest_con);
 		}
+
+		scale_node(node);
 		return;
 	}
 

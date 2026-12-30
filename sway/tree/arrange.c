@@ -8,6 +8,7 @@
 #include "sway/tree/container.h"
 #include "sway/input/input-manager.h"
 #include "sway/input/seat.h"
+#include "sway/tree/master.h"
 #include "sway/tree/scroll.h"
 #include "sway/output.h"
 #include "sway/tree/workspace.h"
@@ -17,11 +18,18 @@
 
 double arrange_inner_gap(list_t *children) {
 	struct sway_container *child = children->items[0];
+	if (child->pending.parent && child->pending.parent->pending.master) {
+		// the master and the slaves share the border between them
+		return -master_shared_border(child->pending.parent);
+	}
 	struct sway_workspace *ws = child->pending.workspace;
 	double inner_gap = ws ? ws->gaps_inner : 0;
 	// Descendants of tabbed/stacked containers don't have gaps, unless the
-	// outline of a scroll sets them apart
+	// outline of a scroll or a master layout sets them apart
 	for (struct sway_container *temp = child; temp; temp = temp->pending.parent) {
+		if (master_is_slaves(temp)) {
+			break;
+		}
 		enum sway_container_layout layout = container_parent_layout(temp);
 		if (layout_is_scroll(layout) && temp->pending.parent &&
 				temp->pending.parent->pending.scroll_inset) {
@@ -240,7 +248,8 @@ static void apply_scroll_layout(list_t *children,
 		if (gaps < 0) {
 			gaps = border + MAX(con->pending.workspace->gaps_inner, border);
 		}
-		bool outlined = border && shares_workspace(con);
+		bool outlined = border && !master_is_slaves(con) &&
+			shares_workspace(con);
 		int inset = outlined ? gaps : 0;
 		if (box->width - 2 * inset < MIN_SANE_W ||
 				box->height - 2 * inset < MIN_SANE_H) {
@@ -249,7 +258,9 @@ static void apply_scroll_layout(list_t *children,
 		}
 		con->pending.scroll_outlined = outlined;
 		con->pending.scroll_inset = inset;
-		outline = outlined ? MAX(0, border - inset) : 0;
+		outline = master_is_slaves(con) ?
+			master_covered_outline(&con->pending.parent->pending) :
+			outlined ? MAX(0, border - inset) : 0;
 		inner.x += inset;
 		inner.y += inset;
 		inner.width -= 2 * inset;
@@ -351,6 +362,27 @@ static void apply_scroll_layout(list_t *children,
 	}
 }
 
+// Leaves room in the box for the outline of a master layout.
+static void inset_master(struct sway_container *master, struct wlr_box *box) {
+	int border = master_outline();
+	int gaps = config->master_outer_gaps;
+	if (gaps < 0) {
+		struct sway_workspace *ws = master->pending.workspace;
+		gaps = border ? border + MAX(ws ? ws->gaps_inner : 0, border) : 0;
+	}
+	if (!master_get_slaves(master) || master->pending.fullscreen_mode ||
+			box->width - 2 * gaps < 2 * MIN_SANE_W ||
+			box->height - 2 * gaps < MIN_SANE_H) {
+		border = gaps = 0;
+	}
+	master->pending.scroll_outlined = border > 0;
+	master->pending.scroll_inset = gaps;
+	box->x += gaps;
+	box->y += gaps;
+	box->width -= 2 * gaps;
+	box->height -= 2 * gaps;
+}
+
 static void arrange_floating(list_t *floating) {
 	for (int i = 0; i < floating->length; ++i) {
 		struct sway_container *floater = floating->items[i];
@@ -402,8 +434,20 @@ void arrange_container(struct sway_container *container) {
 	}
 	struct wlr_box box;
 	container_get_box(container, &box);
-	arrange_children(container->pending.children, container->pending.layout, &box,
-		&container->node);
+	list_t *children = container->pending.children;
+	if (container->pending.master) {
+		inset_master(container, &box);
+	}
+	arrange_children(children, container->pending.layout, &box, &container->node);
+	if (container->pending.master) {
+		container->master_shared_border = master_shared_border(container);
+	}
+	if (container->pending.master && children->length == 2 &&
+			master_is_slaves(children->items[1])) {
+		// windows that come and go must not undo a resize
+		struct sway_container *first = children->items[0];
+		container->master_width = first->width_fraction;
+	}
 	node_set_dirty(&container->node);
 }
 

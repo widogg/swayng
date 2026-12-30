@@ -41,6 +41,9 @@ struct sway_node *node_at_coords(
 		struct wlr_surface **surface, double *sx, double *sy) {
 	struct wlr_scene_node *scene_node = NULL;
 
+	// A client that commits gets its surfaces back unscaled until the next frame
+	scale_scene_contents(&root->layer_tree->node);
+
 	struct wlr_scene_node *node;
 	wl_list_for_each_reverse(node, &root->layer_tree->children, link) {
 		struct wlr_scene_tree *layer = wlr_scene_tree_from_node(node);
@@ -306,14 +309,16 @@ void pointer_motion(struct sway_cursor *cursor, uint32_t time_msec,
 			return;
 		}
 
+		double scale = view_surface_scale(surface);
 		double sx_confined, sy_confined;
-		if (!wlr_region_confine(&cursor->confine, sx, sy, sx + dx, sy + dy,
+		if (!wlr_region_confine(&cursor->confine, sx, sy,
+				sx + dx / scale, sy + dy / scale,
 				&sx_confined, &sy_confined)) {
 			return;
 		}
 
-		dx = sx_confined - sx;
-		dy = sy_confined - sy;
+		dx = (sx_confined - sx) * scale;
+		dy = (sy_confined - sy) * scale;
 	}
 
 	wlr_cursor_move(cursor->cursor, device, dx, dy);
@@ -817,10 +822,9 @@ static void check_constraint_region(struct sway_cursor *cursor) {
 	if (cursor->active_confine_requires_warp && view) {
 		cursor->active_confine_requires_warp = false;
 
-		struct sway_container *con = view->container;
-
-		double sx = cursor->cursor->x - con->pending.content_x + view->geometry.x;
-		double sy = cursor->cursor->y - con->pending.content_y + view->geometry.y;
+		double sx = cursor->cursor->x;
+		double sy = cursor->cursor->y;
+		view_layout_to_surface(view, &sx, &sy);
 
 		if (!pixman_region32_contains_point(region,
 				floor(sx), floor(sy), NULL)) {
@@ -830,9 +834,8 @@ static void check_constraint_region(struct sway_cursor *cursor) {
 				double sx = (boxes[0].x1 + boxes[0].x2) / 2.;
 				double sy = (boxes[0].y1 + boxes[0].y2) / 2.;
 
-				wlr_cursor_warp_closest(cursor->cursor, NULL,
-					sx + con->pending.content_x - view->geometry.x,
-					sy + con->pending.content_y - view->geometry.y);
+				view_surface_to_layout(view, &sx, &sy);
+				wlr_cursor_warp_closest(cursor->cursor, NULL, sx, sy);
 
 				cursor_rebase(cursor);
 			}
@@ -1282,11 +1285,8 @@ static void warp_to_constraint_cursor_hint(struct sway_cursor *cursor) {
 			return;
 		}
 
-		struct sway_container *con = view->container;
-
-		double lx = sx + con->pending.content_x - view->geometry.x;
-		double ly = sy + con->pending.content_y - view->geometry.y;
-
+		double lx = sx, ly = sy;
+		view_surface_to_layout(view, &lx, &ly);
 		wlr_cursor_warp(cursor->cursor, NULL, lx, ly);
 
 		// Warp the pointer as well, so that on the next pointer rebase we don't

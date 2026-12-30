@@ -602,10 +602,10 @@ static void handle_request_configure(struct wl_listener *listener, void *data) {
 				view->container->pending.content_height);
 		node_set_dirty(&view->container->node);
 	} else {
+		int width, height;
+		container_client_size(&view->container->current, &width, &height);
 		configure(view, view->container->current.content_x,
-				view->container->current.content_y,
-				view->container->current.content_width,
-				view->container->current.content_height);
+				view->container->current.content_y, width, height);
 	}
 }
 

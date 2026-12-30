@@ -2,9 +2,11 @@
 #include <string.h>
 #include <strings.h>
 #include "sway/commands.h"
+#include "sway/input/seat.h"
 #include "sway/output.h"
 #include "sway/tree/arrange.h"
 #include "sway/tree/container.h"
+#include "sway/tree/master.h"
 #include "sway/tree/workspace.h"
 #include "log.h"
 
@@ -26,7 +28,7 @@ static enum sway_container_layout parse_layout_string(char *s) {
 }
 
 static const char expected_syntax[] =
-	"Expected 'layout default|tabbed|stacking|splitv|splith|scrollv|scrollh' or "
+	"Expected 'layout default|tabbed|stacking|splitv|splith|scrollv|scrollh|master' or "
 	"'layout toggle [split|all]' or "
 	"'layout toggle [split|tabbed|stacking|splitv|splith|scrollv|scrollh] "
 	"[split|tabbed|stacking|splitv|splith|scrollv|scrollh]...'";
@@ -121,6 +123,36 @@ static enum sway_container_layout get_layout(int argc, char **argv,
 	return L_NONE;
 }
 
+static struct cmd_results *layout_master(int argc, struct sway_container *con,
+		struct sway_workspace *ws) {
+	if (argc != 1) {
+		return cmd_results_new(CMD_INVALID, "%s", expected_syntax);
+	}
+	if (con && !con->view) {
+		con = seat_get_focus_inactive_view(config->handler_context.seat,
+			&con->node);
+	} else if (!con) {
+		con = seat_get_focus_inactive_tiling(config->handler_context.seat, ws);
+	}
+	if (!con) {
+		return cmd_results_new(CMD_FAILURE,
+			"A master layout needs a window on the workspace");
+	}
+	if (container_is_scratchpad_hidden_or_child(con)) {
+		return cmd_results_new(CMD_FAILURE,
+			"Cannot change the layout of a hidden scratchpad container");
+	}
+	if (!master_around(con)) {
+		master_create(ws, con);
+		if (root->fullscreen_global) {
+			arrange_root();
+		} else {
+			arrange_workspace(ws);
+		}
+	}
+	return cmd_results_new(CMD_SUCCESS, NULL);
+}
+
 struct cmd_results *cmd_layout(int argc, char **argv) {
 	struct cmd_results *error = NULL;
 	if ((error = checkarg(argc, "layout", EXPECTED_AT_LEAST, 1))) {
@@ -138,12 +170,17 @@ struct cmd_results *cmd_layout(int argc, char **argv) {
 				"Unable to change layout of floating windows");
 	}
 
+	if (strcasecmp(argv[0], "master") == 0) {
+		return layout_master(argc, container, workspace);
+	}
+
 	// Operate on parent container, like i3.
 	if (container) {
 		container = container->pending.parent;
 		// If parent has only a singe child operate on its parent and
 		// flatten once, like i3
-		if (container && container->pending.children->length == 1) {
+		if (container && container->pending.children->length == 1 &&
+				!container->pending.master) {
 			// Also check grandparent to avoid restricting layouts
 			struct sway_container *parent = container->pending.parent;
 			if (parent && parent->pending.children->length == 1) {
@@ -175,7 +212,16 @@ struct cmd_results *cmd_layout(int argc, char **argv) {
 	if (new_layout == L_NONE) {
 		return cmd_results_new(CMD_INVALID, "%s", expected_syntax);
 	}
-	if (new_layout != old_layout) {
+	if (container && master_is_slaves(container) && new_layout != L_VERT &&
+			new_layout != L_TABBED && new_layout != L_SCROLL_V) {
+		return cmd_results_new(CMD_FAILURE,
+			"The slaves of a master layout can only be splitv, tabbed or scrollv");
+	}
+	bool was_master = container && container->pending.master;
+	if (was_master) {
+		master_dissolve(container);
+	}
+	if (new_layout != old_layout || was_master) {
 		bool was_split = old_layout == L_HORIZ || old_layout == L_VERT;
 		struct wlr_box box;
 		if (container) {

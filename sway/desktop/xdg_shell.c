@@ -56,11 +56,14 @@ static void popup_unconstrain(struct sway_xdg_popup *popup) {
 
 	// the output box expressed in the coordinate system of the toplevel parent
 	// of the popup
+	double scale = view->container->pending.content_scale;
+	double x = output->lx, y = output->ly;
+	view_layout_to_surface(view, &x, &y);
 	struct wlr_box output_toplevel_sx_box = {
-		.x = output->lx - view->container->pending.content_x + view->geometry.x,
-		.y = output->ly - view->container->pending.content_y + view->geometry.y,
-		.width = output->width,
-		.height = output->height,
+		.x = x,
+		.y = y,
+		.width = output->width / scale,
+		.height = output->height / scale,
 	};
 
 	wlr_xdg_popup_unconstrain_from_box(wlr_popup, &output_toplevel_sx_box);

@@ -332,6 +332,16 @@ static void config_defaults(struct sway_config *config) {
 	config->scroll_bar_auto = true;
 	config->scroll_bar_left = false;
 	config->scroll_bar_top = false;
+	config->master_width = 0.65;
+	config->master_background_set = false;
+	config->master_border = -1;
+	config->master_outer_border = -1;
+	config->master_outer_gaps = -1;
+	config->new_window_is_master = true;
+	config->slave_layout = L_VERT;
+	config->slave_new_window = SLAVE_NEW_AFTER;
+	config->slave_scale = 0.8;
+	config->slave_scale_x11 = false;
 
 	config->has_focused_tab_title = false;
 

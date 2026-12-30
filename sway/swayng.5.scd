@@ -202,6 +202,23 @@ set|plus|minus|toggle <amount>
 	title bar in view, and only the outer corners of the scroll are rounded.
 	*resize* changes the length of one window and leaves the others alone.
 
+*layout* master
+	Places all tiled windows of the workspace in one container: the focused one
+	becomes the master, on the left, and the others the slaves, beside it. The
+	master and the slaves share the border between them, unless one of the
+	windows has none, and an outline surrounds them all. The inner gap separates
+	the slaves from each other and shows *master_background*. The content of
+	the slaves is drawn smaller (see *slave_scale*), their title bars are not.
+
+	The master and the slaves are single windows: they do not split, and
+	*auto_split* leaves them alone. When the master closes, the first slave
+	takes its place. *move* towards the other side swaps the master with the
+	active slave; *move* past an edge takes the window out of the layout.
+
+	*layout* on a slave changes how the slaves are placed, and only accepts
+	_splitv_, _tabbed_ and _scrollv_. On the master it replaces the master
+	layout.
+
 *layout* toggle [split|all]
 	Cycles the layout mode of the focused container though a preset list of
 	layouts. If no argument is given, then it cycles through stacking, tabbed
@@ -211,6 +228,9 @@ set|plus|minus|toggle <amount>
 
 *layout* toggle [split|tabbed|stacking|splitv|splith|scrollh|scrollv] [split|tabbed|stacking|splitv|splith|scrollh|scrollv]...
 	Cycles the layout mode of the focused container through a list of layouts.
+
+*master* promote
+	Swaps the focused slave of a master layout with the master.
 
 *max_render_time* off|<msec>
 	Controls when the relevant application is told to render this window, as a
@@ -503,8 +523,8 @@ animation_duration_ms <value>
 *auto_split* on|off|toggle
 	When on, a new tiled window splits the focused window along its longer
 	side, so that splits alternate between horizontal and vertical. Windows
-	that open in a tabbed, stacked or scroll container, or beside a fullscreen
-	window, are placed as usual. The default is _off_.
+	that open in a tabbed, stacked or scroll container, in a master layout, or
+	beside a fullscreen window, are placed as usual. The default is _off_.
 
 *auto_split_keep* <percent>
 	The share of its space, from 1 to 99, that the focused window keeps when
@@ -1002,6 +1022,37 @@ The default colors are:
 *kill*
 	Kills (closes) the currently focused container and all of its children.
 
+*master_background* <color>|default
+	Sets the color behind the windows of a master layout, its slaves and their
+	scroll bar included. With _default_ it is *scroll_background*. Default is
+	_default_.
+
+*master_border* <px>|default
+	Sets the border thickness of the windows in a master layout. With _default_
+	each window keeps its own, see *default_border*. Default is _default_.
+
+*master_new_window* master|slave
+	Sets what a window that opens while the master is focused becomes. As the
+	master, it moves the old one to the start of the slaves. A window that opens
+	while a slave is focused is always a slave. Default is _master_.
+
+*master_outer_border* <px>|default
+	Sets the thickness of the outline around a master layout. _0_ disables it,
+	_default_ is the thickness set by *default_border*. The outline has the
+	colors of window borders, and the space inside it has *master_background*.
+	Default is _default_.
+
+*master_outer_gaps* <px>|default
+	Sets the space between the outer edge of the outline of a master layout and
+	its windows. With _0_ the borders of the windows cover the outline.
+	_default_ leaves the inner gap, or the thickness of the outline
+	when that is larger, inside the outline. Default is _default_. *gaps* outer
+	sets the space around the outline.
+
+*master_width* <percent>
+	Sets the share of a new master layout, from 1 to 99, that the master
+	occupies. *resize* changes it later. Default is _65_.
+
 *scroll_background* <color>
 	Sets the color behind the windows and the bar of a scroll container, or of
 	a workspace with a scroll layout. Default is _#222222_.
@@ -1045,6 +1096,25 @@ The default colors are:
 *scroll_snap* on|off
 	Sets whether scroll containers snap by default. See *scroll* snap.
 	Default is _off_.
+
+*slave_layout* splitv|tabbed|scrollv
+	Sets how a new master layout places its slaves: one above another, as tabs
+	or in a scroll. Default is _splitv_.
+
+*slave_new_window* after|end|beginning
+	Sets where a new slave goes: after the active slave, or at the end or the
+	beginning of the slaves. Default is _after_.
+
+*slave_scale* <percent>
+	Sets the size, from 25 to 100, of the content of the slaves of master
+	layouts. Applications draw at the final resolution, so text stays sharp.
+	X11 ones keep their size, see *slave_scale_x11*. Default is _80_.
+
+*slave_scale_x11* yes|no
+	Applies *slave_scale* to X11 applications too. X11 does not know about the
+	scale, so they are scaled as an image, their menus can show in the wrong
+	place, and they can miss clicks near their right and bottom edges. Default
+	is _no_.
 
 *smart_borders* on|no_gaps|off
 	If smart_borders are _on_, borders will only be enabled if the workspace

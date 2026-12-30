@@ -1,5 +1,6 @@
 #ifndef _SWAY_CONTAINER_H
 #define _SWAY_CONTAINER_H
+#include <math.h>
 #include <scenefx/types/wlr_scene.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -85,6 +86,8 @@ struct sway_container_state {
 	bool scroll_title;
 	bool scroll_outlined;
 	int scroll_inset; // from the edge of an outlined scroll to its windows
+	bool master; // a master layout, which also has an outline and an inset
+	bool slaves; // holds the slaves of the master layout around it
 	int border_thickness;
 	bool border_top;
 	bool border_bottom;
@@ -94,7 +97,31 @@ struct sway_container_state {
 	// These are in layout coordinates.
 	double content_x, content_y;
 	double content_width, content_height;
+	// Size of the content on screen relative to the size its client draws.
+	double content_scale;
 };
+
+static inline void container_client_size(
+		const struct sway_container_state *state, int *width, int *height) {
+	*width = round(state->content_width / state->content_scale);
+	*height = round(state->content_height / state->content_scale);
+}
+
+/**
+ * Scales a box and moves it by (x, y). It rounds the edges and not the size, so
+ * boxes that touch still do.
+ */
+static inline struct wlr_box scale_box(struct wlr_fbox box, double scale,
+		double x, double y) {
+	int x1 = round(x + box.x * scale);
+	int y1 = round(y + box.y * scale);
+	return (struct wlr_box){
+		.x = x1,
+		.y = y1,
+		.width = round(x + (box.x + box.width) * scale) - x1,
+		.height = round(y + (box.y + box.height) * scale) - y1,
+	};
+}
 
 static inline enum sway_container_border container_shown_border(
 		const struct sway_container_state *state) {
@@ -173,6 +200,15 @@ struct sway_container {
 	// Used when the view changes to CSD unexpectedly. This will be a non-B_CSD
 	// border which we use to restore when the view returns to SSD.
 	enum sway_container_border saved_border;
+
+	// The border thickness that master_border replaced, and the one it set, or
+	// -1 when it set none.
+	int master_saved_border;
+	int master_applied_border;
+
+	// For a master layout
+	double master_width; // the share that the master window occupies
+	int master_shared_border; // the overlap it is arranged with
 
 	// The share of the space of parent container this container occupies
 	double width_fraction;

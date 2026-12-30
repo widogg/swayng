@@ -100,6 +100,12 @@ void output_configure_scene(struct sway_output *output,
 	struct wlr_scene_node *node, bool has_titlebar,
 	struct sway_container *closest_con);
 
+/**
+ * Applies the content scale to the surfaces and popups of the views below a
+ * node. wlroots undoes it each time their client commits.
+ */
+void scale_scene_contents(struct wlr_scene_node *node);
+
 void output_add_workspace(struct sway_output *output,
 		struct sway_workspace *workspace);
 
